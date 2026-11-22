@@ -62,13 +62,12 @@ async def get_stock_overview(symbol: str, period: str = "1y") -> Dict[str, Any]:
         # Fetch real-time market situation news
         news = NewsEngine.get_stock_news(symbol, company_name=metadata.get("shortName", symbol))
 
-        # AI Suggestion Engine — synthesizes all signals into a single directional verdict
+        # AI Suggestion Engine — synthesizes committed/ongoing projects, revenue, profits, news & global factors (excludes 1W/1M technical projection models)
         suggestion = SuggestionEngine.generate_suggestion(
             metadata=metadata,
             technicals=technicals,
             fundamentals=fundamentals,
             risk=risk,
-            estimates=estimates,
             news=news
         )
 

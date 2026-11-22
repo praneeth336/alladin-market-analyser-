@@ -1,39 +1,21 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   TrendingUp,
   TrendingDown,
   Minus,
-  AlertTriangle,
-  Zap,
-  ShieldCheck,
-  Target,
-  Info,
+  Briefcase,
+  PlayCircle,
+  DollarSign,
+  Globe2,
+  Newspaper,
   CheckCircle2,
-  XCircle,
-  BarChart3
+  AlertTriangle,
+  Info,
+  ChevronDown,
+  ChevronUp,
+  Layers,
+  Sparkles
 } from 'lucide-react';
-
-function ScoreBar({ score }) {
-  // score: -100 to +100
-  const pct = ((score + 100) / 200) * 100;
-  const color =
-    score >= 20 ? 'bg-emerald-500' :
-    score <= -20 ? 'bg-rose-500' :
-    'bg-amber-400';
-  return (
-    <div className="flex items-center gap-2">
-      <div className="relative flex-1 h-1.5 bg-gray-800 rounded-full overflow-hidden">
-        <div
-          className={`absolute left-0 top-0 h-full rounded-full transition-all duration-700 ${color}`}
-          style={{ width: `${Math.max(4, pct)}%` }}
-        />
-      </div>
-      <span className={`text-[10px] font-mono font-semibold w-10 text-right ${score >= 20 ? 'text-emerald-400' : score <= -20 ? 'text-rose-400' : 'text-amber-400'}`}>
-        {score > 0 ? '+' : ''}{score}
-      </span>
-    </div>
-  );
-}
 
 function ConfidenceRing({ pct, label, color }) {
   const radius = 28;
@@ -73,89 +55,91 @@ function ConfidenceRing({ pct, label, color }) {
 export default function SuggestionBox({ suggestion }) {
   if (!suggestion) return null;
 
+  const [expandedPillar, setExpandedPillar] = useState(null);
+
   const {
     direction,
-    strength,
+    directionAction,
     directionColor,
     compositeScore,
     confidenceLabel,
     confidencePct,
     verdict,
-    targetPrice,
-    potentialPct,
-    currencySymbol,
-    signalBreakdown = [],
+    pillars = [],
     catalysts = [],
     warnings = [],
+    orderBookValue,
+    revenueGrowth,
+    profitGrowth,
+    operatingMargin,
     disclaimer
   } = suggestion;
 
   const directionConfig = {
-    BUY: {
+    RAISE: {
       Icon: TrendingUp,
-      bgGradient: 'from-emerald-900/40 to-emerald-950/60',
+      title: 'RAISE EXPECTED',
+      bgGradient: 'from-emerald-950/50 via-gray-900 to-gray-950',
       border: 'border-emerald-500/40',
-      badge: 'bg-emerald-500 text-white',
-      ring: 'ring-emerald-500/20',
+      badge: 'bg-emerald-500 text-white shadow-emerald-500/20 shadow-lg',
       textColor: 'text-emerald-400',
-      glow: 'shadow-emerald-500/10'
+      ring: 'ring-emerald-500/20',
+      pillBg: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
     },
-    SELL: {
+    FALL: {
       Icon: TrendingDown,
-      bgGradient: 'from-rose-900/40 to-rose-950/60',
+      title: 'FALL EXPECTED',
+      bgGradient: 'from-rose-950/50 via-gray-900 to-gray-950',
       border: 'border-rose-500/40',
-      badge: 'bg-rose-500 text-white',
-      ring: 'ring-rose-500/20',
+      badge: 'bg-rose-500 text-white shadow-rose-500/20 shadow-lg',
       textColor: 'text-rose-400',
-      glow: 'shadow-rose-500/10'
+      ring: 'ring-rose-500/20',
+      pillBg: 'bg-rose-500/10 text-rose-400 border-rose-500/30'
     },
-    HOLD: {
+    CONSOLIDATE: {
       Icon: Minus,
-      bgGradient: 'from-amber-900/30 to-amber-950/50',
+      title: 'CONSOLIDATE / HOLD',
+      bgGradient: 'from-amber-950/40 via-gray-900 to-gray-950',
       border: 'border-amber-500/40',
-      badge: 'bg-amber-500 text-black',
-      ring: 'ring-amber-500/20',
+      badge: 'bg-amber-500 text-black shadow-amber-500/20 shadow-lg',
       textColor: 'text-amber-400',
-      glow: 'shadow-amber-500/10'
+      ring: 'ring-amber-500/20',
+      pillBg: 'bg-amber-500/10 text-amber-400 border-amber-500/30'
     }
   };
 
-  const cfg = directionConfig[direction] || directionConfig['HOLD'];
+  const cfg = directionConfig[directionAction] || directionConfig['CONSOLIDATE'];
   const { Icon } = cfg;
 
-  const signalDotColor = (sig) =>
-    sig === 'BULLISH' ? 'bg-emerald-500' :
-    sig === 'BEARISH' ? 'bg-rose-500' :
-    'bg-amber-400';
-
-  const signalTextColor = (sig) =>
-    sig === 'BULLISH' ? 'text-emerald-400' :
-    sig === 'BEARISH' ? 'text-rose-400' :
-    'text-amber-400';
+  const getPillarIcon = (name) => {
+    if (name.includes('Committed')) return Briefcase;
+    if (name.includes('Ongoing')) return PlayCircle;
+    if (name.includes('Revenue')) return DollarSign;
+    if (name.includes('News')) return Newspaper;
+    return Globe2;
+  };
 
   return (
-    <div className={`bg-gradient-to-br ${cfg.bgGradient} border ${cfg.border} ring-1 ${cfg.ring} rounded-xl p-5 mb-6 shadow-xl ${cfg.glow}`}>
-
-      {/* ── Header ── */}
-      <div className="flex items-start justify-between gap-4 mb-5">
-        <div className="flex items-center gap-3">
-          <div className={`flex items-center justify-center w-10 h-10 rounded-xl bg-gray-900/60 border ${cfg.border}`}>
-            <Icon className={`w-5 h-5 ${cfg.textColor}`} />
+    <div className={`bg-gradient-to-br ${cfg.bgGradient} border ${cfg.border} ring-1 ${cfg.ring} rounded-2xl p-6 mb-6 shadow-2xl transition-all duration-300`}>
+      
+      {/* ── Top Header Bar ── */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-5 border-b border-gray-800">
+        <div className="flex items-center gap-3.5">
+          <div className={`w-12 h-12 rounded-xl flex items-center justify-center bg-gray-900/80 border ${cfg.border} shadow-inner`}>
+            <Icon className={`w-6 h-6 ${cfg.textColor}`} />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-bold text-white">AI Suggestion</h2>
-              <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${cfg.badge}`}>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs uppercase font-extrabold tracking-wider text-gray-400 flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5 text-blue-400" /> Fundamental & Global Macro Outlook
+              </span>
+              <span className={`px-2.5 py-0.5 rounded-full text-xs font-black tracking-wide ${cfg.badge}`}>
                 {direction}
               </span>
-              <span className="text-[10px] font-semibold text-gray-400 bg-gray-800 px-2 py-0.5 rounded">
-                {strength} Signal
-              </span>
             </div>
-            <p className="text-xs text-gray-400 mt-0.5 flex items-center gap-1">
-              <BarChart3 className="w-3 h-3" />
-              Multi-factor composite analysis — technicals, fundamentals, risk & sentiment
-            </p>
+            <h2 className="text-lg font-black text-white mt-0.5 tracking-tight">
+              AI Forecast: Stock Price is Projected to <span className={cfg.textColor}>{directionAction}</span>
+            </h2>
           </div>
         </div>
 
@@ -163,120 +147,211 @@ export default function SuggestionBox({ suggestion }) {
         <ConfidenceRing pct={confidencePct} label={confidenceLabel} color={directionColor} />
       </div>
 
-      {/* ── Verdict + Target ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
-        <div className="sm:col-span-2 bg-gray-900/50 rounded-lg p-3 border border-gray-800">
-          <p className="text-xs text-gray-300 leading-relaxed">{verdict}</p>
+      {/* ── Key Executive Metrics Bar (Projects, Order Book, Rev, Margins) ── */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 my-5">
+        <div className="bg-gray-900/70 border border-gray-800 rounded-xl p-3">
+          <div className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold flex items-center gap-1">
+            <Briefcase className="w-3 h-3 text-blue-400" /> Committed Pipeline
+          </div>
+          <div className="text-sm font-bold text-white mt-1 truncate" title={orderBookValue}>
+            {orderBookValue}
+          </div>
+          <div className="text-[10px] text-emerald-400 font-medium mt-0.5">Contracted Order Book</div>
         </div>
-        <div className="bg-gray-900/50 rounded-lg p-3 border border-gray-800 flex flex-col justify-center items-center text-center">
-          <div className="text-[10px] text-gray-400 uppercase tracking-wider mb-1 flex items-center gap-1">
-            <Target className="w-3 h-3" /> 1-Month Target
+
+        <div className="bg-gray-900/70 border border-gray-800 rounded-xl p-3">
+          <div className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold flex items-center gap-1">
+            <DollarSign className="w-3 h-3 text-emerald-400" /> Revenue Trajectory
           </div>
-          <div className={`text-xl font-extrabold ${cfg.textColor}`}>
-            {currencySymbol}{Number(targetPrice).toLocaleString()}
+          <div className="text-sm font-bold text-white mt-1">
+            {revenueGrowth}
           </div>
-          <div className={`text-xs font-semibold mt-0.5 ${potentialPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-            {potentialPct >= 0 ? '▲' : '▼'} {potentialPct >= 0 ? '+' : ''}{potentialPct}% potential
+          <div className="text-[10px] text-gray-400 font-medium mt-0.5">Top-Line YoY Expansion</div>
+        </div>
+
+        <div className="bg-gray-900/70 border border-gray-800 rounded-xl p-3">
+          <div className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold flex items-center gap-1">
+            <TrendingUp className="w-3 h-3 text-cyan-400" /> Profit Expansion
           </div>
+          <div className="text-sm font-bold text-white mt-1">
+            {profitGrowth}
+          </div>
+          <div className="text-[10px] text-emerald-400 font-medium mt-0.5">Net Profit Growth YoY</div>
+        </div>
+
+        <div className="bg-gray-900/70 border border-gray-800 rounded-xl p-3">
+          <div className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold flex items-center gap-1">
+            <Layers className="w-3 h-3 text-purple-400" /> Operating Margin
+          </div>
+          <div className="text-sm font-bold text-white mt-1">
+            {operatingMargin}
+          </div>
+          <div className="text-[10px] text-gray-400 font-medium mt-0.5">Operating Efficiency</div>
         </div>
       </div>
 
-      {/* ── Signal Breakdown ── */}
+      {/* ── Synthesis Verdict Banner ── */}
+      <div className="bg-gray-900/60 border border-gray-800/80 rounded-xl p-4 mb-5">
+        <div className="flex items-start gap-2.5">
+          <div className={`mt-0.5 px-2 py-0.5 rounded text-[10px] font-bold uppercase shrink-0 ${cfg.pillBg}`}>
+            Analysis Verdict
+          </div>
+          <p className="text-xs text-gray-200 leading-relaxed font-normal">
+            {verdict}
+          </p>
+        </div>
+      </div>
+
+      {/* ── 5 Core Pillars Breakdown (Projects, Execution, Earnings, News, Global Macro) ── */}
       <div className="mb-5">
-        <h3 className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider mb-3 flex items-center gap-1.5">
-          <Zap className="w-3 h-3 text-blue-400" /> Signal Breakdown
-        </h3>
+        <div className="flex items-center justify-between mb-3">
+          <span className="text-xs uppercase font-extrabold tracking-wider text-gray-400 flex items-center gap-1.5">
+            <Layers className="w-3.5 h-3.5 text-blue-400" /> 5 Analytical Pillars (Real Projects, Fundamentals & Global Impacts)
+          </span>
+          <span className="text-[10px] text-gray-500 font-mono">Excluded: 1W / 1M Price Projection Lines</span>
+        </div>
+
         <div className="space-y-2.5">
-          {signalBreakdown.map((item) => (
-            <div key={item.domain} className="bg-gray-900/40 rounded-lg px-3 py-2.5">
-              <div className="flex items-center justify-between mb-1.5">
-                <div className="flex items-center gap-2">
-                  <span className={`w-1.5 h-1.5 rounded-full ${signalDotColor(item.signal)}`} />
-                  <span className="text-[11px] font-semibold text-gray-200">{item.domain}</span>
-                  <span className="text-[9px] text-gray-500">({item.weight}% weight)</span>
+          {pillars.map((p, idx) => {
+            const PIcon = getPillarIcon(p.name);
+            const isExpanded = expandedPillar === idx;
+            const isBullish = p.signal === 'BULLISH';
+            const isBearish = p.signal === 'BEARISH';
+
+            return (
+              <div
+                key={p.name}
+                className="bg-gray-900/60 border border-gray-800/80 hover:border-gray-700/80 rounded-xl transition-all overflow-hidden"
+              >
+                <div
+                  onClick={() => setExpandedPillar(isExpanded ? null : idx)}
+                  className="p-3.5 flex items-center justify-between cursor-pointer select-none"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                      isBullish ? 'bg-emerald-500/10 text-emerald-400' :
+                      isBearish ? 'bg-rose-500/10 text-rose-400' :
+                      'bg-amber-500/10 text-amber-400'
+                    }`}>
+                      <PIcon className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-white">{p.name}</span>
+                        <span className="text-[10px] font-mono text-gray-500">({p.weight}% weight)</span>
+                      </div>
+                      <p className="text-[11px] text-gray-400 mt-0.5 line-clamp-1">{p.summary}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded ${
+                      isBullish ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' :
+                      isBearish ? 'bg-rose-500/10 text-rose-400 border border-rose-500/30' :
+                      'bg-amber-500/10 text-amber-400 border border-amber-500/30'
+                    }`}>
+                      {p.signal}
+                    </span>
+                    {isExpanded ? (
+                      <ChevronUp className="w-4 h-4 text-gray-400" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-gray-400" />
+                    )}
+                  </div>
                 </div>
-                <span className={`text-[10px] font-bold ${signalTextColor(item.signal)}`}>
-                  {item.signal}
-                </span>
+
+                {/* Collapsible Details Drawer */}
+                {isExpanded && p.items && p.items.length > 0 && (
+                  <div className="px-4 pb-3.5 pt-1 border-t border-gray-800/60 bg-gray-950/40">
+                    <div className="text-[10px] uppercase font-bold text-gray-500 mb-2">Verified Real-World Details:</div>
+                    <ul className="space-y-1.5">
+                      {p.items.map((item, i) => (
+                        <li key={i} className="flex items-start gap-2 text-xs text-gray-300">
+                          <span className="text-blue-400 mt-1 text-[10px]">▸</span>
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
-              <ScoreBar score={item.score} />
-              <p className="text-[10px] text-gray-500 mt-1 leading-relaxed">{item.detail}</p>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
-      {/* ── Catalysts & Warnings ── */}
-      {(catalysts.length > 0 || warnings.length > 0) && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
-          {catalysts.length > 0 && (
-            <div className="bg-emerald-950/40 border border-emerald-800/30 rounded-lg p-3">
-              <div className="flex items-center gap-1.5 mb-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="text-[11px] font-semibold text-emerald-400 uppercase tracking-wider">Bullish Catalysts</span>
-              </div>
-              <ul className="space-y-1.5">
-                {catalysts.map((c, i) => (
-                  <li key={i} className="flex items-start gap-1.5 text-[11px] text-gray-300">
-                    <span className="text-emerald-500 mt-0.5 shrink-0">•</span>
-                    <span>{c}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {warnings.length > 0 && (
-            <div className="bg-rose-950/40 border border-rose-800/30 rounded-lg p-3">
-              <div className="flex items-center gap-1.5 mb-2">
-                <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
-                <span className="text-[11px] font-semibold text-rose-400 uppercase tracking-wider">Risk Warnings</span>
-              </div>
-              <ul className="space-y-1.5">
-                {warnings.map((w, i) => (
-                  <li key={i} className="flex items-start gap-1.5 text-[11px] text-gray-300">
-                    <span className="text-rose-500 mt-0.5 shrink-0">•</span>
-                    <span>{w}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+      {/* ── Bullish Catalysts vs Risk Warnings ── */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 mb-4">
+        <div className="bg-emerald-950/30 border border-emerald-900/40 rounded-xl p-3.5">
+          <div className="flex items-center gap-1.5 mb-2.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+            <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
+              Primary Upside Drivers & Project Catalysts
+            </span>
+          </div>
+          <ul className="space-y-2">
+            {catalysts.map((cat, i) => (
+              <li key={i} className="flex items-start gap-2 text-xs text-gray-300">
+                <span className="text-emerald-500 font-bold shrink-0">✓</span>
+                <span className="leading-snug">{cat}</span>
+              </li>
+            ))}
+          </ul>
         </div>
-      )}
 
-      {/* ── Composite Score Bar ── */}
-      <div className="bg-gray-900/50 rounded-lg px-3 py-2.5 mb-3 border border-gray-800">
-        <div className="flex items-center justify-between mb-1.5">
-          <span className="text-[11px] text-gray-400">Composite Score</span>
-          <span className={`text-[11px] font-bold font-mono ${cfg.textColor}`}>
+        <div className="bg-rose-950/30 border border-rose-900/40 rounded-xl p-3.5">
+          <div className="flex items-center gap-1.5 mb-2.5">
+            <AlertTriangle className="w-4 h-4 text-rose-400" />
+            <span className="text-xs font-bold text-rose-400 uppercase tracking-wider">
+              Downside Risks & Global Sensitivities
+            </span>
+          </div>
+          <ul className="space-y-2">
+            {warnings.map((warn, i) => (
+              <li key={i} className="flex items-start gap-2 text-xs text-gray-300">
+                <span className="text-rose-500 font-bold shrink-0">!</span>
+                <span className="leading-snug">{warn}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      {/* ── Composite Spectrum Meter ── */}
+      <div className="bg-gray-900/70 border border-gray-800 rounded-xl p-3 mb-3.5">
+        <div className="flex items-center justify-between text-xs mb-1.5">
+          <span className="font-semibold text-gray-300">Composite Global & Business Score</span>
+          <span className={`font-mono font-extrabold ${cfg.textColor}`}>
             {compositeScore > 0 ? '+' : ''}{compositeScore} / 100
           </span>
         </div>
-        {/* Full spectrum bar: Bearish ←→ Bullish */}
-        <div className="relative h-2 bg-gray-800 rounded-full overflow-hidden">
-          <div className="absolute inset-y-0 left-1/2 w-px bg-gray-600 z-10" />
+        <div className="relative h-2.5 bg-gray-800 rounded-full overflow-hidden">
+          <div className="absolute inset-y-0 left-1/2 w-0.5 bg-gray-500 z-10" />
           {compositeScore >= 0 ? (
             <div
-              className="absolute top-0 h-full bg-emerald-500 rounded-r-full"
+              className="absolute top-0 h-full bg-emerald-500 rounded-r-full transition-all duration-700"
               style={{ left: '50%', width: `${Math.min(50, (compositeScore / 100) * 50)}%` }}
             />
           ) : (
             <div
-              className="absolute top-0 h-full bg-rose-500 rounded-l-full"
+              className="absolute top-0 h-full bg-rose-500 rounded-l-full transition-all duration-700"
               style={{ right: '50%', width: `${Math.min(50, (Math.abs(compositeScore) / 100) * 50)}%` }}
             />
           )}
         </div>
-        <div className="flex justify-between text-[9px] text-gray-600 mt-1">
-          <span>BEARISH</span><span>NEUTRAL</span><span>BULLISH</span>
+        <div className="flex justify-between text-[10px] font-mono text-gray-500 mt-1">
+          <span>FALL RISK (-100)</span>
+          <span>NEUTRAL (0)</span>
+          <span>RAISE ADVANTAGE (+100)</span>
         </div>
       </div>
 
-      {/* ── Disclaimer ── */}
-      <div className="flex items-start gap-1.5">
-        <Info className="w-3 h-3 text-gray-600 mt-0.5 shrink-0" />
-        <p className="text-[10px] text-gray-600 leading-relaxed">{disclaimer}</p>
+      {/* ── Compliance / Methodology Note ── */}
+      <div className="flex items-start gap-1.5 pt-1 text-[10px] text-gray-500 leading-relaxed">
+        <Info className="w-3.5 h-3.5 text-gray-600 shrink-0 mt-0.5" />
+        <span>{disclaimer}</span>
       </div>
+
     </div>
   );
 }
