@@ -7,6 +7,7 @@ from app.services.risk_engine import RiskEngine
 from app.services.estimation_engine import PriceEstimationEngine
 from app.services.ai_synthesizer import AISynthesizer
 from app.services.news_engine import NewsEngine
+from app.services.suggestion_engine import SuggestionEngine
 from app.data.nifty50 import NIFTY_50_COMPANIES, US_POPULAR_COMPANIES, ALL_COMPANIES_MAP
 
 router = APIRouter(prefix="/api", tags=["Stock Analytics"])
@@ -61,6 +62,16 @@ async def get_stock_overview(symbol: str, period: str = "1y") -> Dict[str, Any]:
         # Fetch real-time market situation news
         news = NewsEngine.get_stock_news(symbol, company_name=metadata.get("shortName", symbol))
 
+        # AI Suggestion Engine — synthesizes all signals into a single directional verdict
+        suggestion = SuggestionEngine.generate_suggestion(
+            metadata=metadata,
+            technicals=technicals,
+            fundamentals=fundamentals,
+            risk=risk,
+            estimates=estimates,
+            news=news
+        )
+
         return {
             "symbol": metadata["symbol"],
             "metadata": metadata,
@@ -77,7 +88,8 @@ async def get_stock_overview(symbol: str, period: str = "1y") -> Dict[str, Any]:
             },
             "risk": risk,
             "priceEstimates": estimates,
-            "news": news
+            "news": news,
+            "suggestion": suggestion
         }
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))

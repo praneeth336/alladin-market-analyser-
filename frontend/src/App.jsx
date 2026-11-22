@@ -6,6 +6,7 @@ import StockChart from './components/StockChart';
 import NewsColumn from './components/NewsColumn';
 import Nifty50Explorer from './components/Nifty50Explorer';
 import AIReport from './components/AIReport';
+import SuggestionBox from './components/SuggestionBox';
 import { RefreshCw, Shield, Radio, Pause, Play, Clock, Activity, Zap } from 'lucide-react';
 import axios from 'axios';
 
@@ -306,6 +307,9 @@ export default function App() {
               risk={stockOverview.risk}
               technicals={stockOverview.technicals}
             />
+
+            {/* AI Suggestion Box — directional verdict based on composite signal analysis */}
+            <SuggestionBox suggestion={stockOverview.suggestion} />
 
             {/* Multi-Horizon Real-Time Price Estimation Engine */}
             <PriceEstimates
