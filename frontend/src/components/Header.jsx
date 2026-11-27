@@ -9,12 +9,16 @@ export default function Header({ activeSymbol, onSelectSymbol, marketOverview })
 
   useEffect(() => {
     if (query.trim().length >= 1) {
-      axios.get(`/api/search?q=${encodeURIComponent(query)}`)
-        .then(res => {
-          setSuggestions(res.data);
-          setIsOpen(true);
-        })
-        .catch(() => setSuggestions([]));
+      const timer = setTimeout(() => {
+        axios.get(`/api/search?q=${encodeURIComponent(query.trim())}`)
+          .then(res => {
+            setSuggestions(res.data);
+            setIsOpen(true);
+          })
+          .catch(() => setSuggestions([]));
+      }, 250);
+
+      return () => clearTimeout(timer);
     } else {
       setSuggestions([]);
       setIsOpen(false);
