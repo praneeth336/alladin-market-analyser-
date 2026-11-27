@@ -71,6 +71,11 @@ async def get_stock_overview(symbol: str, period: str = "1y") -> Dict[str, Any]:
             news=news
         )
 
+        # Pre-synthesize AI research digest so frontend can fetch everything in one unified query
+        ai_report = await AISynthesizer.generate_research_report(
+            metadata, fundamentals, technicals, risk, estimates=estimates
+        )
+
         return {
             "symbol": metadata["symbol"],
             "metadata": metadata,
@@ -88,7 +93,8 @@ async def get_stock_overview(symbol: str, period: str = "1y") -> Dict[str, Any]:
             "risk": risk,
             "priceEstimates": estimates,
             "news": news,
-            "suggestion": suggestion
+            "suggestion": suggestion,
+            "aiReport": ai_report
         }
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))

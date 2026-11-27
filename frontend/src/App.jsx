@@ -36,20 +36,19 @@ export default function App() {
       .catch(() => {});
   }, []);
 
-  // Fetch full stock overview, history, and AI research report whenever ticker or period changes
+  // Fetch stock overview (with pre-computed AI digest) & history in parallel, eliminating redundant duplicate queries
   useEffect(() => {
     setLoading(true);
     setError(null);
 
     Promise.all([
       axios.get(`/api/stock/${activeSymbol}?period=${period}`),
-      axios.get(`/api/stock/${activeSymbol}/history?period=${period}`),
-      axios.get(`/api/stock/${activeSymbol}/analysis?period=${period}`)
+      axios.get(`/api/stock/${activeSymbol}/history?period=${period}`)
     ])
-      .then(([overviewRes, historyRes, reportRes]) => {
+      .then(([overviewRes, historyRes]) => {
         setStockOverview(overviewRes.data);
         setStockHistory(historyRes.data);
-        setAiReport(reportRes.data);
+        setAiReport(overviewRes.data?.aiReport || null);
         prevPriceRef.current = overviewRes.data?.metadata?.currentPrice;
         setLastSyncTime(new Date().toLocaleTimeString());
         setLoading(false);
