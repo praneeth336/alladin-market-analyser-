@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Search, TrendingUp, ShieldCheck, Activity, Globe } from 'lucide-react';
 import axios from 'axios';
 
@@ -6,6 +6,17 @@ export default function Header({ activeSymbol, onSelectSymbol, marketOverview })
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [isOpen, setIsOpen] = useState(false);
+  const searchRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (searchRef.current && !searchRef.current.contains(event.target)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   useEffect(() => {
     if (query.trim().length >= 1) {
@@ -72,7 +83,7 @@ export default function Header({ activeSymbol, onSelectSymbol, marketOverview })
         </div>
 
         {/* Search Bar with Autocomplete */}
-        <div className="relative w-full md:w-96">
+        <div className="relative w-full md:w-96" ref={searchRef}>
           <div className="relative flex items-center">
             <Search className="w-4 h-4 text-gray-400 absolute left-3.5 pointer-events-none" />
             <input
@@ -80,6 +91,15 @@ export default function Header({ activeSymbol, onSelectSymbol, marketOverview })
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onFocus={() => query.length >= 1 && setIsOpen(true)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && query.trim()) {
+                  e.preventDefault();
+                  const targetSym = suggestions.length > 0 ? suggestions[0].symbol : query.trim().toUpperCase();
+                  handleSelect(targetSym);
+                } else if (e.key === 'Escape') {
+                  setIsOpen(false);
+                }
+              }}
               placeholder="Search all 50 Nifty companies (e.g. HDFC, Tata, ITC, SBI) or US tickers..."
               className="w-full pl-10 pr-4 py-2 bg-gray-900/80 border border-gray-700/80 focus:border-blue-500 rounded-lg text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all"
             />

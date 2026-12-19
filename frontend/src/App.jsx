@@ -38,14 +38,17 @@ export default function App() {
 
   // Fetch stock overview (with pre-computed AI digest) & history in parallel, eliminating redundant duplicate queries
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     setError(null);
+    setPriceFlash(null);
 
     Promise.all([
       axios.get(`/api/stock/${activeSymbol}?period=${period}`),
       axios.get(`/api/stock/${activeSymbol}/history?period=${period}`)
     ])
       .then(([overviewRes, historyRes]) => {
+        if (cancelled) return;
         setStockOverview(overviewRes.data);
         setStockHistory(historyRes.data);
         setAiReport(overviewRes.data?.aiReport || null);
@@ -54,9 +57,14 @@ export default function App() {
         setLoading(false);
       })
       .catch(err => {
+        if (cancelled) return;
         setError(err.response?.data?.detail || `Failed to fetch stock research data for '${activeSymbol}'.`);
         setLoading(false);
       });
+
+    return () => {
+      cancelled = true;
+    };
   }, [activeSymbol, period]);
 
   // Real-time continuous live polling for price & market session updates
@@ -146,7 +154,8 @@ export default function App() {
   };
 
   const meta = stockOverview?.metadata || {};
-  const isIndia = activeSymbol.endsWith('.NS') || activeSymbol.endsWith('.BO');
+  const upperSym = activeSymbol.toUpperCase();
+  const isIndia = upperSym.endsWith('.NS') || upperSym.endsWith('.BO');
   const currencySymbol = meta.currency === 'INR' || isIndia ? '₹' : '$';
 
   return (

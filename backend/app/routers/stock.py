@@ -43,7 +43,8 @@ async def get_stock_overview(symbol: str, period: str = "1y") -> Dict[str, Any]:
         df_prices = data["df_prices"]
         current_price = metadata["currentPrice"]
 
-        benchmark_symbol = "^NSEI" if symbol.endswith(".NS") or symbol.endswith(".BO") else "^GSPC"
+        sym_upper = symbol.strip().upper()
+        benchmark_symbol = "^NSEI" if sym_upper.endswith(".NS") or sym_upper.endswith(".BO") else "^GSPC"
 
         fundamentals = FundamentalEngine.evaluate_fundamentals(metadata)
         technicals = TechnicalEngine.calculate_indicators(df_prices)
@@ -152,7 +153,8 @@ async def get_stock_estimates(symbol: str, period: str = "1y") -> Dict[str, Any]
         df_prices = data["df_prices"]
         current_price = metadata["currentPrice"]
 
-        benchmark_symbol = "^NSEI" if symbol.endswith(".NS") or symbol.endswith(".BO") else "^GSPC"
+        sym_upper = symbol.strip().upper()
+        benchmark_symbol = "^NSEI" if sym_upper.endswith(".NS") or sym_upper.endswith(".BO") else "^GSPC"
         fundamentals = FundamentalEngine.evaluate_fundamentals(metadata)
         technicals = TechnicalEngine.calculate_indicators(df_prices)
         risk = RiskEngine.calculate_risk_metrics(df_prices, benchmark_symbol=benchmark_symbol)
@@ -165,7 +167,7 @@ async def get_stock_estimates(symbol: str, period: str = "1y") -> Dict[str, Any]
             fundamentals=fundamentals,
             beta=risk.get("beta", 1.0)
         )
-        return {"symbol": symbol.upper(), "currentPrice": current_price, "estimates": estimates}
+        return {"symbol": sym_upper, "currentPrice": current_price, "estimates": estimates}
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -180,7 +182,8 @@ async def get_stock_analysis(symbol: str, period: str = "1y") -> Dict[str, Any]:
         df_prices = data["df_prices"]
         current_price = metadata["currentPrice"]
 
-        benchmark_symbol = "^NSEI" if symbol.endswith(".NS") else "^GSPC"
+        sym_upper = symbol.strip().upper()
+        benchmark_symbol = "^NSEI" if sym_upper.endswith(".NS") or sym_upper.endswith(".BO") else "^GSPC"
         fundamentals = FundamentalEngine.evaluate_fundamentals(metadata)
         technicals = TechnicalEngine.calculate_indicators(df_prices)
         risk = RiskEngine.calculate_risk_metrics(df_prices, benchmark_symbol=benchmark_symbol)

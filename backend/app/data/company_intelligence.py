@@ -453,6 +453,27 @@ SECTOR_INTELLIGENCE: Dict[str, Dict[str, Any]] = {
             "Boom in consumer discretionary spending across luxury, jewelry, and fashion retail",
             "Global surge in AI computing fueling cloud interconnect and data center leasing"
         ]
+    },
+    "US Technology": {
+        "orderBookValue": "$100B+ Annual Recurring Cloud & Enterprise Backlog",
+        "revenueGrowthYoY": "+14.5%",
+        "operatingProfitMargin": "32.0%",
+        "profitGrowthYoY": "+18.4%",
+        "committedProjects": [
+            "Hyperscale AI compute cluster deployments and enterprise foundation model integration",
+            "Next-generation custom silicon and high-efficiency cloud data center expansion",
+            "Multi-year enterprise software and SaaS subscription lock-in agreements"
+        ],
+        "ongoingProjects": [
+            "Agentic AI developer ecosystem tooling and platform monetization rollout",
+            "Autonomous supply chain optimization and consumer ecosystem hardware integration",
+            "Global sovereign cloud compliance zones across North America, Europe, and APAC"
+        ],
+        "globalDrivers": [
+            "Global enterprise shift toward AI-enabled productivity and cloud infrastructure",
+            "US Federal Reserve interest rate trajectory supporting long-duration tech valuations",
+            "Worldwide digital ad, e-commerce, and subscription monetization expansion"
+        ]
     }
 }
 

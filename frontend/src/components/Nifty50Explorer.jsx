@@ -154,7 +154,7 @@ export default function Nifty50Explorer({ activeSymbol, onSelectSymbol }) {
                   className={`text-left p-3 rounded-xl border transition-all flex flex-col justify-between group ${
                     isSelected
                       ? 'bg-blue-600/15 border-blue-500 ring-1 ring-blue-500/30 shadow-md shadow-blue-500/10'
-                      : 'bg-gray-900/80 border-gray-800 hover:border-gray-700 hover:bg-gray-850'
+                      : 'bg-gray-900/80 border-gray-800 hover:border-gray-700 hover:bg-gray-800/80'
                   }`}
                 >
                   <div>

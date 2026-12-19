@@ -228,7 +228,7 @@ export default function StockChart({ history = [], chartSeries = [], currency = 
                 label={{
                   value: `Live: ${formatCurrency(currentPrice)}`,
                   fill: '#10b981',
-                  position: 'right',
+                  position: 'insideTopRight',
                   fontSize: 10,
                   fontWeight: 'bold'
                 }}

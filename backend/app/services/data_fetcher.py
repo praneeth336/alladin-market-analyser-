@@ -154,7 +154,7 @@ class DataFetcher:
             "previousClose": round(float(prev_close), 2),
             "priceChange": price_change,
             "priceChangePct": price_change_pct,
-            "marketCap": meta.get("regularMarketVolume", 0) * current_price * 15,
+            "marketCap": (meta.get("regularMarketVolume") or 0) * current_price * 15,
             "fiftyTwoWeekHigh": round(float(high_52w), 2),
             "fiftyTwoWeekLow": round(float(low_52w), 2),
             "peRatio": pe_ratio,
@@ -205,7 +205,7 @@ class DataFetcher:
             raise ValueError(f"Unable to fetch live quote for '{symbol}'.")
         meta = chart_res[0].get("meta", {})
         
-        current_price = meta.get("regularMarketPrice", 0.0)
+        current_price = meta.get("regularMarketPrice") or 0.0
         prev_close = meta.get("chartPreviousClose") or meta.get("previousClose") or current_price
         price_change = round(float(current_price) - float(prev_close), 2)
         price_change_pct = round((price_change / float(prev_close)) * 100, 2) if prev_close else 0.0
@@ -231,10 +231,10 @@ class DataFetcher:
             "previousClose": round(float(prev_close), 2),
             "priceChange": price_change,
             "priceChangePct": price_change_pct,
-            "dayHigh": round(float(meta.get("regularMarketDayHigh", current_price)), 2),
-            "dayLow": round(float(meta.get("regularMarketDayLow", current_price)), 2),
-            "volume": meta.get("regularMarketVolume", 0),
-            "currency": meta.get("currency", "INR" if is_india else "USD"),
+            "dayHigh": round(float(meta.get("regularMarketDayHigh") or current_price), 2),
+            "dayLow": round(float(meta.get("regularMarketDayLow") or current_price), 2),
+            "volume": meta.get("regularMarketVolume") or 0,
+            "currency": meta.get("currency") or ("INR" if is_india else "USD"),
             "marketStatus": "OPEN" if is_open else "CLOSED",
             "serverTime": datetime.datetime.now().strftime("%H:%M:%S")
         }

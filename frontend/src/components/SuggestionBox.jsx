@@ -53,9 +53,9 @@ function ConfidenceRing({ pct, label, color }) {
 }
 
 export default function SuggestionBox({ suggestion }) {
-  if (!suggestion) return null;
-
   const [expandedPillar, setExpandedPillar] = useState(null);
+
+  if (!suggestion) return null;
 
   const {
     direction,

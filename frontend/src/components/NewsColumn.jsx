@@ -128,15 +128,21 @@ export default function NewsColumn({ news = [], symbol = '', onRefresh, loading 
               </div>
 
               {/* Title & Link */}
-              <a
-                href={item.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-xs font-semibold text-gray-100 hover:text-blue-400 leading-snug flex items-start justify-between gap-1 transition-colors"
-              >
-                <span>{item.title}</span>
-                <ExternalLink className="w-3 h-3 text-gray-500 group-hover:text-blue-400 shrink-0 mt-0.5" />
-              </a>
+              {item.url && item.url !== '#' ? (
+                <a
+                  href={item.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs font-semibold text-gray-100 hover:text-blue-400 leading-snug flex items-start justify-between gap-1 transition-colors"
+                >
+                  <span>{item.title}</span>
+                  <ExternalLink className="w-3 h-3 text-gray-500 group-hover:text-blue-400 shrink-0 mt-0.5" />
+                </a>
+              ) : (
+                <div className="text-xs font-semibold text-gray-100 leading-snug">
+                  {item.title}
+                </div>
+              )}
 
               {/* Source Publisher */}
               <div className="text-[10px] text-gray-400 font-medium mt-1">
