@@ -8,6 +8,8 @@ from app.services.estimation_engine import PriceEstimationEngine
 from app.services.ai_synthesizer import AISynthesizer
 from app.services.news_engine import NewsEngine
 from app.services.suggestion_engine import SuggestionEngine
+from app.services.external_signals import ExternalSignalsEngine
+from app.services.ml_predictor import HistoricalMLPredictor
 from app.data.nifty50 import NIFTY_50_COMPANIES, US_POPULAR_COMPANIES, ALL_COMPANIES_MAP
 
 router = APIRouter(prefix="/api", tags=["Stock Analytics"])
@@ -50,26 +52,39 @@ async def get_stock_overview(symbol: str, period: str = "1y") -> Dict[str, Any]:
         technicals = TechnicalEngine.calculate_indicators(df_prices)
         risk = RiskEngine.calculate_risk_metrics(df_prices, benchmark_symbol=benchmark_symbol)
 
-        # Multi-Horizon Price Estimation Engine (1-Day, 1-Week, 1-Month)
+        # Fetch real-time corporate news, expert tweets/calls, social media buzz, & geopolitics
+        news = NewsEngine.get_stock_news(symbol, company_name=metadata.get("shortName", symbol))
+        external_signals = ExternalSignalsEngine.get_external_signals(
+            symbol=sym_upper,
+            company_name=metadata.get("shortName", symbol),
+            sector=metadata.get("sector", ""),
+            news_items=news,
+        )
+
+        # Train & evaluate 5-year historical ML model across equity + global macro series
+        ml_prediction = HistoricalMLPredictor.train_and_predict(sym_upper, current_price=current_price)
+
+        # Multi-Horizon Price Estimation Engine (5Y Trained ML + External Signals + Technical Drift)
         estimates = PriceEstimationEngine.calculate_estimates(
             current_price=current_price,
             df_prices=df_prices,
             technicals=technicals,
             risk=risk,
             fundamentals=fundamentals,
-            beta=risk.get("beta", 1.0)
+            beta=risk.get("beta", 1.0),
+            ml_prediction=ml_prediction,
+            external_signals=external_signals,
         )
 
-        # Fetch real-time market situation news
-        news = NewsEngine.get_stock_news(symbol, company_name=metadata.get("shortName", symbol))
-
-        # AI Suggestion Engine — synthesizes committed/ongoing projects, revenue, profits, news & global factors (excludes 1W/1M technical projection models)
+        # AI Suggestion Engine — synthesizes projects, revenue, profits, news, experts, social & geopolitics
         suggestion = SuggestionEngine.generate_suggestion(
             metadata=metadata,
             technicals=technicals,
             fundamentals=fundamentals,
             risk=risk,
-            news=news
+            news=news,
+            external_signals=external_signals,
+            ml_prediction=ml_prediction,
         )
 
         # Pre-synthesize AI research digest so frontend can fetch everything in one unified query
@@ -159,13 +174,24 @@ async def get_stock_estimates(symbol: str, period: str = "1y") -> Dict[str, Any]
         technicals = TechnicalEngine.calculate_indicators(df_prices)
         risk = RiskEngine.calculate_risk_metrics(df_prices, benchmark_symbol=benchmark_symbol)
 
+        news = NewsEngine.get_stock_news(symbol, company_name=metadata.get("shortName", symbol))
+        external_signals = ExternalSignalsEngine.get_external_signals(
+            symbol=sym_upper,
+            company_name=metadata.get("shortName", symbol),
+            sector=metadata.get("sector", ""),
+            news_items=news,
+        )
+        ml_prediction = HistoricalMLPredictor.train_and_predict(sym_upper, current_price=current_price)
+
         estimates = PriceEstimationEngine.calculate_estimates(
             current_price=current_price,
             df_prices=df_prices,
             technicals=technicals,
             risk=risk,
             fundamentals=fundamentals,
-            beta=risk.get("beta", 1.0)
+            beta=risk.get("beta", 1.0),
+            ml_prediction=ml_prediction,
+            external_signals=external_signals,
         )
         return {"symbol": sym_upper, "currentPrice": current_price, "estimates": estimates}
     except Exception as e:
@@ -188,13 +214,24 @@ async def get_stock_analysis(symbol: str, period: str = "1y") -> Dict[str, Any]:
         technicals = TechnicalEngine.calculate_indicators(df_prices)
         risk = RiskEngine.calculate_risk_metrics(df_prices, benchmark_symbol=benchmark_symbol)
 
+        news = NewsEngine.get_stock_news(symbol, company_name=metadata.get("shortName", symbol))
+        external_signals = ExternalSignalsEngine.get_external_signals(
+            symbol=sym_upper,
+            company_name=metadata.get("shortName", symbol),
+            sector=metadata.get("sector", ""),
+            news_items=news,
+        )
+        ml_prediction = HistoricalMLPredictor.train_and_predict(sym_upper, current_price=current_price)
+
         estimates = PriceEstimationEngine.calculate_estimates(
             current_price=current_price,
             df_prices=df_prices,
             technicals=technicals,
             risk=risk,
             fundamentals=fundamentals,
-            beta=risk.get("beta", 1.0)
+            beta=risk.get("beta", 1.0),
+            ml_prediction=ml_prediction,
+            external_signals=external_signals,
         )
 
         report = await AISynthesizer.generate_research_report(

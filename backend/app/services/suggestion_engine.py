@@ -9,7 +9,7 @@ Evaluates price trajectory (RISE / FALL / CONSOLIDATE) strictly based on:
 
 EXPLICITLY EXCLUDES 1-week and 1-month historical moving average projection models.
 """
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 from app.data.company_intelligence import get_company_intelligence
 from app.services.macro_engine import GlobalMacroEngine
 
@@ -21,7 +21,9 @@ class SuggestionEngine:
         technicals: Dict[str, Any],
         fundamentals: Dict[str, Any],
         risk: Dict[str, Any],
-        news: List[Dict[str, Any]]
+        news: List[Dict[str, Any]],
+        external_signals: Optional[Dict[str, Any]] = None,
+        ml_prediction: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
         """
         Synthesize corporate projects, financial fundamentals, live news sentiment,
@@ -159,47 +161,69 @@ class SuggestionEngine:
         })
 
         # ─────────────────────────────────────────────────────────────
-        # PILLAR 4: REAL-TIME NEWS & SITUATION TELEMETRY (Weight: 15%)
+        # PILLAR 4: NEWS, EXPERT TWEETS & SOCIAL MEDIA SENTIMENT (Weight: 15%)
         # ─────────────────────────────────────────────────────────────
+        channels = (external_signals or {}).get("channels", {})
+        expert_ch = channels.get("experts", {})
+        social_ch = channels.get("social", {})
+        geo_ch = channels.get("geopolitics", {})
+
         p4_score = 0
         bullish_news = [n for n in news if n.get("sentiment") == "BULLISH"]
         bearish_news = [n for n in news if n.get("sentiment") == "BEARISH"]
         total_news = len(news)
 
-        if total_news > 0:
-            sentiment_delta = (len(bullish_news) - len(bearish_news)) / total_news
-            p4_score = int(sentiment_delta * 100)
-            if len(bullish_news) > len(bearish_news):
-                catalysts.append(f"Positive news sentiment: {len(bullish_news)} bullish catalysts identified in live feed")
-            elif len(bearish_news) > len(bullish_news):
-                warnings.append(f"Near-term news caution: {len(bearish_news)} adverse headlines flagged in live feed")
-        else:
-            p4_score = 15
+        news_score = int(((len(bullish_news) - len(bearish_news)) / max(total_news, 1)) * 100) if total_news > 0 else 15
+        expert_score = int(expert_ch.get("score", 0))
+        social_score = int(social_ch.get("score", 0))
+
+        p4_score = int(round((news_score * 0.45) + (expert_score * 0.35) + (social_score * 0.20)))
+        if expert_ch.get("sentiment") == "BULLISH":
+            catalysts.append(f"Brokerage & expert commentary bullish: {expert_ch.get('summary', '')}")
+        elif expert_ch.get("sentiment") == "BEARISH":
+            warnings.append(f"Analyst / expert caution: {expert_ch.get('summary', '')}")
+        if social_ch.get("sentiment") == "BULLISH":
+            catalysts.append(f"Social media & retail sentiment positive: {social_ch.get('summary', '')}")
+        elif social_ch.get("sentiment") == "BEARISH":
+            warnings.append(f"Social media chatter bearish: {social_ch.get('summary', '')}")
+
+        p4_items = [n["title"] for n in news[:2]]
+        p4_items.extend([f"[Expert/Brokerage] {h['title']}" for h in expert_ch.get("highlights", [])[:2]])
+        p4_items.extend([f"[Social] {h['title']}" for h in social_ch.get("highlights", [])[:2]])
 
         p4_score = max(-100, min(100, p4_score))
         pillars.append({
-            "name": "Corporate & Sector News",
+            "name": "News, Experts & Social Buzz",
             "weight": 15,
             "score": p4_score,
             "signal": "BULLISH" if p4_score >= 20 else "BEARISH" if p4_score <= -20 else "NEUTRAL",
-            "summary": f"Live coverage: {len(bullish_news)} Bullish catalysts vs {len(bearish_news)} Headwinds",
-            "items": [n["title"] for n in news[:3]]
+            "summary": f"News ({len(bullish_news)}+/{len(bearish_news)}-), Experts ({expert_ch.get('sentiment', 'NEUTRAL')}), Social ({social_ch.get('sentiment', 'NEUTRAL')})",
+            "items": p4_items
         })
 
         # ─────────────────────────────────────────────────────────────
-        # PILLAR 5: GLOBAL MACRO & INDUSTRY DRIVERS (Weight: 15%)
+        # PILLAR 5: GEOPOLITICS, GLOBAL MACRO & 5Y MODEL DRIVERS (Weight: 15%)
         # ─────────────────────────────────────────────────────────────
-        p5_score = 40  # Baseline positive macro environment
-        for gd in global_drivers:
+        geo_score = int(geo_ch.get("score", 20)) if geo_ch else 20
+        p5_score = int(round((geo_score * 0.6) + 15))
+        p5_score = max(-100, min(100, p5_score))
+        if geo_ch.get("sentiment") == "BEARISH":
+            warnings.append(f"Geopolitical / policy headwind: {geo_ch.get('summary', '')}")
+        for gd in global_drivers[:2]:
             catalysts.append(f"Global macro driver: {gd}")
 
+        geo_items = [f"[Geopolitics] {h['title']}" for h in geo_ch.get("highlights", [])[:2]]
+        if ml_prediction and ml_prediction.get("topLearnedDrivers"):
+            top_f = ", ".join(f"{d['feature']} ({d['importancePct']}%)" for d in ml_prediction["topLearnedDrivers"][:3])
+            geo_items.append(f"[5Y Trained Model Drivers] {top_f}")
+
         pillars.append({
-            "name": "Global Macro & Industry Drivers",
+            "name": "Geopolitics, Global Macro & 5Y Drivers",
             "weight": 15,
             "score": p5_score,
-            "signal": "BULLISH" if p5_score >= 25 else "NEUTRAL",
-            "summary": f"Global economic dynamics: {len(global_drivers)} sector growth tailwinds identified",
-            "items": global_drivers + [mf["headline"] for mf in macro_factors[:2]]
+            "signal": "BULLISH" if p5_score >= 20 else "BEARISH" if p5_score <= -20 else "NEUTRAL",
+            "summary": f"Geopolitics: {geo_ch.get('sentiment', 'NEUTRAL')} | {len(global_drivers)} global sector drivers",
+            "items": geo_items + global_drivers + [mf["headline"] for mf in macro_factors[:2]]
         })
 
         # ─────────────────────────────────────────────────────────────
@@ -270,8 +294,8 @@ class SuggestionEngine:
             "profitGrowth": profit_growth,
             "operatingMargin": operating_margin,
             "disclaimer": (
-                "Suggestion is synthesized exclusively from committed deal pipelines, ongoing capital projects, "
-                "revenue/profit fundamentals, live news, and global macroeconomic dynamics. "
-                "Excludes historical 1-week and 1-month technical moving-average projection models."
+                "Suggestion is synthesized from committed deal pipelines, ongoing capital projects, "
+                "revenue/profit fundamentals, corporate news, expert/brokerage tweets & calls, social media sentiment, "
+                "geopolitics, and 5-year macro-equity relationships."
             )
         }
