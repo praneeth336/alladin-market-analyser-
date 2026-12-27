@@ -1,4 +1,12 @@
 import uvicorn
+from app.config import settings
 
 if __name__ == "__main__":
-    uvicorn.run("app.main:app", host="127.0.0.1", port=8000, reload=True)
+    is_dev = settings.ENVIRONMENT.lower() == "development"
+    uvicorn.run(
+        "app.main:app",
+        host=settings.HOST,
+        port=settings.PORT,
+        reload=is_dev,
+        log_level=settings.LOG_LEVEL.lower(),
+    )
