@@ -1,5 +1,5 @@
 import os
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -12,14 +12,37 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# Enable CORS for development flexibility
+allow_all_origins = "*" in settings.ALLOWED_ORIGINS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
+    allow_origins=settings.ALLOWED_ORIGINS,
+    allow_credentials=not allow_all_origins,
+    allow_methods=["GET", "OPTIONS"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def security_and_cache_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    if request.url.path.startswith("/assets/"):
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return response
+
+
+@app.get("/health", tags=["System"])
+async def health_check():
+    """Readiness & liveness healthcheck for cloud load balancers."""
+    return {
+        "status": "ok",
+        "app": settings.APP_NAME,
+        "environment": settings.ENVIRONMENT,
+        "version": "1.0.0",
+    }
+
 
 # API routes
 app.include_router(stock.router)

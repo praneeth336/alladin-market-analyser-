@@ -1,5 +1,6 @@
 import datetime
 import json
+import re
 import urllib.parse
 import pandas as pd
 import numpy as np
@@ -14,6 +15,22 @@ from app.services.http_client import TTLCache, http_get
 _CACHE = TTLCache(default_ttl=180)
 CACHE_TTL_SECONDS = 180  # 3 minutes cache for fresh real-time data
 
+_TICKER_RE = re.compile(r"^[A-Z0-9.\-^=]{1,20}$")
+_PERIOD_MAP = {
+    "1d": "1d",
+    "5d": "5d",
+    "1m": "1mo",
+    "1mo": "1mo",
+    "3m": "3mo",
+    "3mo": "3mo",
+    "6m": "6mo",
+    "6mo": "6mo",
+    "1y": "1y",
+    "2y": "2y",
+    "5y": "5y",
+    "max": "max",
+}
+
 # Financial fundamentals baseline library for all Nifty 50 constituents and major assets
 FUNDAMENTALS_REGISTRY = ALL_COMPANIES_MAP
 
@@ -23,8 +40,13 @@ class DataFetcher:
         """
         Direct high-speed chart fetcher from Yahoo Finance API without cookie/crumb requirements.
         """
-        safe_symbol = urllib.parse.quote(symbol.strip().upper(), safe="^.-=")
-        safe_range = urllib.parse.quote(range_period, safe="")
+        norm_sym = symbol.strip().upper()
+        if not _TICKER_RE.match(norm_sym):
+            raise ValueError(f"Invalid ticker symbol format: '{symbol}'")
+        mapped_range = _PERIOD_MAP.get(range_period.strip().lower(), range_period.strip().lower())
+
+        safe_symbol = urllib.parse.quote(norm_sym, safe="^.-=")
+        safe_range = urllib.parse.quote(mapped_range, safe="")
         safe_interval = urllib.parse.quote(interval, safe="")
         url = f"https://query1.finance.yahoo.com/v8/finance/chart/{safe_symbol}?range={safe_range}&interval={safe_interval}"
 
@@ -40,18 +62,19 @@ class DataFetcher:
         Fetch OHLCV historical bars, real-time market price, and key ratios.
         """
         symbol = symbol.strip().upper()
-        if period == "1d" and interval == "1d":
+        period_norm = _PERIOD_MAP.get(period.strip().lower(), period.strip().lower())
+        if period_norm == "1d" and interval == "1d":
             interval = "5m"
 
-        cache_key = f"{symbol}_{period}_{interval}"
-        ttl = 15 if period == "1d" else CACHE_TTL_SECONDS
+        cache_key = f"{symbol}_{period_norm}_{interval}"
+        ttl = 15 if period_norm == "1d" else CACHE_TTL_SECONDS
 
         cached_data = _CACHE.get(cache_key, ttl=ttl)
         if cached_data is not None:
             return cached_data
 
         try:
-            raw_data = DataFetcher._fetch_yahoo_chart_raw(symbol, range_period=period, interval=interval)
+            raw_data = DataFetcher._fetch_yahoo_chart_raw(symbol, range_period=period_norm, interval=interval)
             chart_res = raw_data.get("chart", {}).get("result", [])
             if not chart_res:
                 raise ValueError(f"No market data returned for '{symbol}'.")

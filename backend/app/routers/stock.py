@@ -1,3 +1,4 @@
+import re
 from fastapi import APIRouter, HTTPException, Query
 from typing import Dict, Any, List
 from app.services.data_fetcher import DataFetcher
@@ -15,6 +16,24 @@ from app.data.nifty50 import NIFTY_50_COMPANIES, US_POPULAR_COMPANIES, ALL_COMPA
 router = APIRouter(prefix="/api", tags=["Stock Analytics"])
 
 POPULAR_STOCKS = NIFTY_50_COMPANIES + US_POPULAR_COMPANIES
+
+_VALID_SYMBOL_RE = re.compile(r"^[A-Z0-9.\-^=]{1,20}$")
+_VALID_PERIODS = {"1d", "5d", "1m", "1mo", "3m", "3mo", "6m", "6mo", "1y", "2y", "5y"}
+_VALID_INTERVALS = {"1m", "2m", "5m", "15m", "30m", "60m", "90m", "1d", "5d", "1wk", "1mo"}
+
+
+def _validate_symbol(symbol: str) -> str:
+    sym = symbol.strip().upper()
+    if not _VALID_SYMBOL_RE.match(sym):
+        raise HTTPException(status_code=422, detail=f"Invalid ticker symbol '{symbol}'.")
+    return sym
+
+
+def _validate_period(period: str) -> str:
+    p = period.strip().lower()
+    if p not in _VALID_PERIODS:
+        raise HTTPException(status_code=422, detail=f"Unsupported period '{period}'.")
+    return p
 
 @router.get("/nifty50")
 async def get_nifty50_companies(sector: str = Query("", min_length=0)) -> Dict[str, Any]:
@@ -39,13 +58,14 @@ async def get_stock_overview(symbol: str, period: str = "1y") -> Dict[str, Any]:
     """
     Fetch comprehensive analytics (Metadata, Fundamentals, Technicals, Quantitative Risk, Price Estimates & Live News).
     """
+    sym_upper = _validate_symbol(symbol)
+    period = _validate_period(period)
     try:
-        data = DataFetcher.get_stock_data(symbol, period=period)
+        data = DataFetcher.get_stock_data(sym_upper, period=period)
         metadata = data["metadata"]
         df_prices = data["df_prices"]
         current_price = metadata["currentPrice"]
 
-        sym_upper = symbol.strip().upper()
         benchmark_symbol = "^NSEI" if sym_upper.endswith(".NS") or sym_upper.endswith(".BO") else "^GSPC"
 
         fundamentals = FundamentalEngine.evaluate_fundamentals(metadata)
@@ -120,8 +140,9 @@ async def get_stock_live(symbol: str) -> Dict[str, Any]:
     """
     Real-time live telemetry endpoint for continuous monitoring updates (polled at 3s-5s intervals).
     """
+    sym_upper = _validate_symbol(symbol)
     try:
-        return DataFetcher.get_live_quote(symbol)
+        return DataFetcher.get_live_quote(sym_upper)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -130,27 +151,32 @@ async def get_stock_news_feed(symbol: str) -> List[Dict[str, Any]]:
     """
     Dedicated endpoint for real-time market news and situation impact feed.
     """
+    sym_upper = _validate_symbol(symbol)
     try:
-        data = DataFetcher.get_stock_data(symbol, period="5d")
-        company_name = data.get("metadata", {}).get("shortName", symbol)
-        return NewsEngine.get_stock_news(symbol, company_name=company_name)
+        data = DataFetcher.get_stock_data(sym_upper, period="5d")
+        company_name = data.get("metadata", {}).get("shortName", sym_upper)
+        return NewsEngine.get_stock_news(sym_upper, company_name=company_name)
     except Exception:
-        return NewsEngine.get_stock_news(symbol, company_name=symbol)
+        return NewsEngine.get_stock_news(sym_upper, company_name=sym_upper)
 
 @router.get("/stock/{symbol}/history")
 async def get_stock_history(symbol: str, period: str = "1y", interval: str = "1d") -> Dict[str, Any]:
     """
     Fetch historical OHLCV chart bars and indicator series for plotting.
     """
+    sym_upper = _validate_symbol(symbol)
+    period = _validate_period(period)
+    if interval not in _VALID_INTERVALS:
+        raise HTTPException(status_code=422, detail=f"Unsupported interval '{interval}'.")
     if period == "1d" and interval == "1d":
         interval = "5m"
     try:
-        data = DataFetcher.get_stock_data(symbol, period=period, interval=interval)
+        data = DataFetcher.get_stock_data(sym_upper, period=period, interval=interval)
         df_prices = data["df_prices"]
         technicals = TechnicalEngine.calculate_indicators(df_prices)
 
         return {
-            "symbol": symbol.upper(),
+            "symbol": sym_upper,
             "history": data["history"],
             "chartSeries": technicals.get("chartSeries", [])
         }
@@ -162,13 +188,14 @@ async def get_stock_estimates(symbol: str, period: str = "1y") -> Dict[str, Any]
     """
     Dedicated endpoint for 1-Day, 1-Week, and 1-Month real-time price estimations and impact factors.
     """
+    sym_upper = _validate_symbol(symbol)
+    period = _validate_period(period)
     try:
-        data = DataFetcher.get_stock_data(symbol, period=period)
+        data = DataFetcher.get_stock_data(sym_upper, period=period)
         metadata = data["metadata"]
         df_prices = data["df_prices"]
         current_price = metadata["currentPrice"]
 
-        sym_upper = symbol.strip().upper()
         benchmark_symbol = "^NSEI" if sym_upper.endswith(".NS") or sym_upper.endswith(".BO") else "^GSPC"
         fundamentals = FundamentalEngine.evaluate_fundamentals(metadata)
         technicals = TechnicalEngine.calculate_indicators(df_prices)
@@ -202,13 +229,14 @@ async def get_stock_analysis(symbol: str, period: str = "1y") -> Dict[str, Any]:
     """
     Generate SEBI-compliant AI stock research digest incorporating price estimates.
     """
+    sym_upper = _validate_symbol(symbol)
+    period = _validate_period(period)
     try:
-        data = DataFetcher.get_stock_data(symbol, period=period)
+        data = DataFetcher.get_stock_data(sym_upper, period=period)
         metadata = data["metadata"]
         df_prices = data["df_prices"]
         current_price = metadata["currentPrice"]
 
-        sym_upper = symbol.strip().upper()
         benchmark_symbol = "^NSEI" if sym_upper.endswith(".NS") or sym_upper.endswith(".BO") else "^GSPC"
         fundamentals = FundamentalEngine.evaluate_fundamentals(metadata)
         technicals = TechnicalEngine.calculate_indicators(df_prices)
