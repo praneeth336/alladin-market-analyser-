@@ -71,9 +71,17 @@ export default function App() {
   useEffect(() => {
     if (!liveMonitoring || loading) return;
 
+    let cancelled = false;
+    let inFlight = false;
+    let flashTimer = null;
+
     const interval = setInterval(() => {
+      if (document.hidden || inFlight) return;
+      inFlight = true;
+
       axios.get(`/api/stock/${activeSymbol}/live`)
         .then(res => {
+          if (cancelled) return;
           const liveData = res.data;
           if (!liveData || !liveData.currentPrice) return;
 
@@ -83,10 +91,12 @@ export default function App() {
           // Detect price tick direction for visual feedback
           if (oldPrice && newPrice > oldPrice) {
             setPriceFlash('green');
-            setTimeout(() => setPriceFlash(null), 1000);
+            if (flashTimer) clearTimeout(flashTimer);
+            flashTimer = setTimeout(() => setPriceFlash(null), 1000);
           } else if (oldPrice && newPrice < oldPrice) {
             setPriceFlash('red');
-            setTimeout(() => setPriceFlash(null), 1000);
+            if (flashTimer) clearTimeout(flashTimer);
+            flashTimer = setTimeout(() => setPriceFlash(null), 1000);
           }
 
           prevPriceRef.current = newPrice;
@@ -136,10 +146,17 @@ export default function App() {
             });
           }
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          inFlight = false;
+        });
     }, 4000);
 
-    return () => clearInterval(interval);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      if (flashTimer) clearTimeout(flashTimer);
+    };
   }, [liveMonitoring, activeSymbol, loading, period]);
 
   // Handler to refresh news column manually

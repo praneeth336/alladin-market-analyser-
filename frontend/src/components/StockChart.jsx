@@ -188,6 +188,11 @@ export default function StockChart({ history = [], chartSeries = [], currency = 
 
       {/* Main Chart Area */}
       <div className="h-[380px] w-full">
+        {mergedData.length === 0 ? (
+          <div className="h-full w-full flex items-center justify-center rounded-xl border border-dashed border-gray-800 text-xs text-gray-500">
+            No price bars available for this timeframe. Try selecting 1M, 6M, or 1Y.
+          </div>
+        ) : (
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={mergedData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" vertical={false} />
@@ -266,6 +271,7 @@ export default function StockChart({ history = [], chartSeries = [], currency = 
             )}
           </ComposedChart>
         </ResponsiveContainer>
+        )}
       </div>
 
     </div>
