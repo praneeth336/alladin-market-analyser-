@@ -1,4 +1,6 @@
 import datetime
+import json
+import urllib.parse
 import pandas as pd
 import numpy as np
 from typing import Dict, Any, List, Optional
@@ -6,21 +8,10 @@ import warnings
 
 warnings.filterwarnings("ignore")
 
-try:
-    import curl_cffi.requests as requests
-    _SESSION = requests.Session(
-        verify=False,
-        headers={
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
-        }
-    )
-except Exception:
-    import httpx
-    _SESSION = None
-
 from app.data.nifty50 import ALL_COMPANIES_MAP
+from app.services.http_client import TTLCache, http_get
 
-_CACHE: Dict[str, Dict[str, Any]] = {}
+_CACHE = TTLCache(default_ttl=180)
 CACHE_TTL_SECONDS = 180  # 3 minutes cache for fresh real-time data
 
 # Financial fundamentals baseline library for all Nifty 50 constituents and major assets
@@ -32,26 +23,16 @@ class DataFetcher:
         """
         Direct high-speed chart fetcher from Yahoo Finance API without cookie/crumb requirements.
         """
-        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range={range_period}&interval={interval}"
-        
-        headers = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-            'Accept': 'application/json'
-        }
+        safe_symbol = urllib.parse.quote(symbol.strip().upper(), safe="^.-=")
+        safe_range = urllib.parse.quote(range_period, safe="")
+        safe_interval = urllib.parse.quote(interval, safe="")
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{safe_symbol}?range={safe_range}&interval={safe_interval}"
 
-        if _SESSION:
-            resp = _SESSION.get(url, timeout=12)
-            if resp.status_code == 200:
-                return resp.json()
-        
-        # Fallback to standard httpx if curl_cffi session is unavailable
-        import httpx
-        with httpx.Client(verify=False, timeout=12.0) as client:
-            resp = client.get(url, headers=headers)
-            if resp.status_code == 200:
-                return resp.json()
+        status, text = http_get(url, timeout=12.0, extra_headers={"Accept": "application/json"})
+        if status == 200 and text:
+            return json.loads(text)
 
-        raise ValueError(f"Failed to fetch market data from public exchange for '{symbol}'. Status: {resp.status_code}")
+        raise ValueError(f"Failed to fetch market data from public exchange for '{symbol}'. Status: {status}")
 
     @staticmethod
     def get_stock_data(symbol: str, period: str = "1y", interval: str = "1d") -> Dict[str, Any]:
@@ -63,13 +44,11 @@ class DataFetcher:
             interval = "5m"
 
         cache_key = f"{symbol}_{period}_{interval}"
-        now = datetime.datetime.now()
         ttl = 15 if period == "1d" else CACHE_TTL_SECONDS
 
-        if cache_key in _CACHE:
-            cached_item = _CACHE[cache_key]
-            if (now - cached_item["timestamp"]).total_seconds() < ttl:
-                return cached_item["data"]
+        cached_data = _CACHE.get(cache_key, ttl=ttl)
+        if cached_data is not None:
+            return cached_data
 
         try:
             raw_data = DataFetcher._fetch_yahoo_chart_raw(symbol, range_period=period, interval=interval)
@@ -174,7 +153,7 @@ class DataFetcher:
             "df_prices": df_prices
         }
 
-        _CACHE[cache_key] = {"timestamp": now, "data": result}
+        _CACHE.set(cache_key, result)
         return result
 
     @staticmethod

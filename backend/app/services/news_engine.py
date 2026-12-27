@@ -1,21 +1,12 @@
 import xml.etree.ElementTree as ET
-import datetime
 import re
+import urllib.parse
 from typing import Dict, Any, List
 
-try:
-    import curl_cffi.requests as requests
-    _SESSION = requests.Session(
-        verify=False,
-        headers={
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
-        }
-    )
-except Exception:
-    import httpx
-    _SESSION = None
+from app.data.nifty50 import ALL_COMPANIES_MAP
+from app.services.http_client import TTLCache, http_get
 
-_NEWS_CACHE: Dict[str, Dict[str, Any]] = {}
+_NEWS_CACHE = TTLCache(default_ttl=180)
 NEWS_CACHE_TTL = 180  # Cache for 3 minutes
 
 class NewsEngine:
@@ -25,27 +16,26 @@ class NewsEngine:
         Fetch real-time market news and situation telemetry affecting the specific stock and its sector.
         """
         symbol = symbol.strip().upper()
-        now = datetime.datetime.now()
 
-        # Check cache
-        if symbol in _NEWS_CACHE:
-            cached = _NEWS_CACHE[symbol]
-            if (now - cached["timestamp"]).total_seconds() < NEWS_CACHE_TTL:
-                return cached["news"]
+        cached_news = _NEWS_CACHE.get(symbol, ttl=NEWS_CACHE_TTL)
+        if cached_news is not None:
+            return cached_news
 
         clean_symbol = symbol.replace(".NS", "").replace(".BO", "")
-        search_query = f"{clean_symbol} stock"
-        if company_name and len(company_name) > 3:
-            # Use concise company name
-            clean_name = company_name.split()[0]
-            search_query = f"{clean_symbol} OR {clean_name} stock market"
+        mapped = ALL_COMPANIES_MAP.get(symbol, {})
+        exact_name = mapped.get("shortName") or company_name or clean_symbol
+        if exact_name.upper() != clean_symbol:
+            quoted = f'"{exact_name}"' if " " in exact_name else exact_name
+            search_query = f"({clean_symbol} OR {quoted}) stock market"
+        else:
+            search_query = f"{clean_symbol} stock"
 
         is_indian = symbol.endswith(".NS") or symbol.endswith(".BO")
         hl_param = "en-IN" if is_indian else "en-US"
         gl_param = "IN" if is_indian else "US"
         ceid_param = "IN:en" if is_indian else "US:en"
 
-        encoded_q = requests.utils.quote(search_query) if _SESSION else search_query.replace(' ', '+')
+        encoded_q = urllib.parse.quote(search_query)
         url = f"https://news.google.com/rss/search?q={encoded_q}&hl={hl_param}&gl={gl_param}&ceid={ceid_param}"
 
         bullish_keywords = [
@@ -66,15 +56,9 @@ class NewsEngine:
 
         news_items = []
         try:
-            if _SESSION:
-                resp = _SESSION.get(url, timeout=8)
-            else:
-                import httpx
-                with httpx.Client(verify=False, timeout=8.0) as client:
-                    resp = client.get(url)
-
-            if resp.status_code == 200:
-                root = ET.fromstring(resp.text)
+            status_code, resp_text = http_get(url, timeout=8.0)
+            if status_code == 200 and resp_text:
+                root = ET.fromstring(resp_text)
                 raw_items = root.findall('.//item')[:10]
 
                 for item in raw_items:
@@ -136,7 +120,7 @@ class NewsEngine:
         if not news_items:
             news_items = NewsEngine._get_default_news(symbol, company_name)
 
-        _NEWS_CACHE[symbol] = {"timestamp": now, "news": news_items}
+        _NEWS_CACHE.set(symbol, news_items)
         return news_items
 
     @staticmethod

@@ -12,9 +12,10 @@ import numpy as np
 import pandas as pd
 
 from app.services.data_fetcher import DataFetcher
+from app.services.http_client import TTLCache
 
-_SERIES_5Y_CACHE: Dict[str, Dict[str, Any]] = {}
-_ML_MODEL_CACHE: Dict[str, Dict[str, Any]] = {}
+_SERIES_5Y_CACHE = TTLCache(default_ttl=1800)
+_ML_MODEL_CACHE = TTLCache(default_ttl=900)
 SERIES_TTL = 1800  # 30 minutes
 MODEL_TTL = 900    # 15 minutes
 
@@ -22,9 +23,9 @@ MODEL_TTL = 900    # 15 minutes
 def _fetch_5y_daily_series(symbol: str) -> pd.DataFrame:
     """Fetch and cache 5 years of daily close + volume indexed by YYYY-MM-DD."""
     sym = symbol.strip().upper()
-    now = datetime.datetime.now()
-    if sym in _SERIES_5Y_CACHE and (now - _SERIES_5Y_CACHE[sym]["ts"]).total_seconds() < SERIES_TTL:
-        return _SERIES_5Y_CACHE[sym]["df"]
+    cached_df = _SERIES_5Y_CACHE.get(sym, ttl=SERIES_TTL)
+    if cached_df is not None:
+        return cached_df
 
     try:
         raw = DataFetcher._fetch_yahoo_chart_raw(sym, range_period="5y", interval="1d")
@@ -50,7 +51,7 @@ def _fetch_5y_daily_series(symbol: str) -> pd.DataFrame:
 
         df = pd.DataFrame(rows, columns=["date", "close", "volume"]).drop_duplicates(subset=["date"])
         df = df.set_index("date").sort_index()
-        _SERIES_5Y_CACHE[sym] = {"ts": now, "df": df}
+        _SERIES_5Y_CACHE.set(sym, df)
         return df
     except Exception:
         return pd.DataFrame()
@@ -95,11 +96,9 @@ class HistoricalMLPredictor:
         and forecast 1-day, 1-week, and 1-month returns.
         """
         sym = symbol.strip().upper()
-        now = datetime.datetime.now()
-        if sym in _ML_MODEL_CACHE and (now - _ML_MODEL_CACHE[sym]["ts"]).total_seconds() < MODEL_TTL:
-            cached = _ML_MODEL_CACHE[sym]["data"]
-            if cached and current_price > 0:
-                return cached
+        cached_model = _ML_MODEL_CACHE.get(sym, ttl=MODEL_TTL)
+        if cached_model is not None and current_price > 0:
+            return cached_model
 
         is_india = sym.endswith(".NS") or sym.endswith(".BO")
         bench_sym = "^NSEI" if is_india else "^GSPC"
@@ -271,5 +270,5 @@ class HistoricalMLPredictor:
             "horizons": predictions,
         }
 
-        _ML_MODEL_CACHE[sym] = {"ts": now, "data": result}
+        _ML_MODEL_CACHE.set(sym, result)
         return result

@@ -8,26 +8,15 @@ Aggregates real-time non-price intelligence streams that impact future stock mov
 """
 import datetime
 import re
+import urllib.parse
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
-from typing import Dict, Any, List, Tuple
-
-try:
-    import curl_cffi.requests as requests
-    _SESSION = requests.Session(
-        verify=False,
-        headers={
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
-        },
-    )
-except Exception:
-    _SESSION = None
-
-import httpx
+from typing import Dict, Any, List
 
 from app.data.nifty50 import ALL_COMPANIES_MAP
+from app.services.http_client import TTLCache, http_get
 
-_EXT_CACHE: Dict[str, Dict[str, Any]] = {}
+_EXT_CACHE = TTLCache(default_ttl=240)
 EXT_CACHE_TTL = 240  # 4 minutes cache
 
 BULLISH_WORDS = [
@@ -46,21 +35,6 @@ BEARISH_WORDS = [
 ]
 
 
-def _http_get(url: str, timeout: float = 7.0) -> Tuple[int, str]:
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
-    }
-    try:
-        if _SESSION:
-            resp = _SESSION.get(url, timeout=timeout, headers=headers)
-            return resp.status_code, resp.text
-        with httpx.Client(verify=False, timeout=timeout) as client:
-            resp = client.get(url, headers=headers)
-            return resp.status_code, resp.text
-    except Exception:
-        return 0, ""
-
-
 def _score_headline(text: str) -> int:
     lower = text.lower()
     bull = sum(1 for w in BULLISH_WORDS if w in lower)
@@ -76,10 +50,10 @@ def _fetch_google_rss(query: str, is_india: bool, limit: int = 6) -> List[Dict[s
     hl = "en-IN" if is_india else "en-US"
     gl = "IN" if is_india else "US"
     ceid = "IN:en" if is_india else "US:en"
-    encoded_q = query.replace(" ", "+")
+    encoded_q = urllib.parse.quote(query)
     url = f"https://news.google.com/rss/search?q={encoded_q}&hl={hl}&gl={gl}&ceid={ceid}"
 
-    status, text = _http_get(url, timeout=7.0)
+    status, text = http_get(url, timeout=7.0)
     if status != 200 or not text:
         return []
 
@@ -114,8 +88,8 @@ def _fetch_stocktwits(symbol: str) -> Dict[str, Any]:
     """Fetch native social trader stream and sentiment tags for US equities."""
     if symbol.endswith(".NS") or symbol.endswith(".BO") or symbol.startswith("^"):
         return {"items": [], "bullCount": 0, "bearCount": 0}
-    url = f"https://api.stocktwits.com/api/2/streams/symbol/{symbol}.json"
-    status, text = _http_get(url, timeout=6.0)
+    url = f"https://api.stocktwits.com/api/2/streams/symbol/{urllib.parse.quote(symbol)}.json"
+    status, text = http_get(url, timeout=6.0)
     if status != 200 or not text:
         return {"items": [], "bullCount": 0, "bearCount": 0}
     try:
@@ -216,9 +190,10 @@ class ExternalSignalsEngine:
         - Geopolitics, tariffs, central bank & global risks
         """
         sym = symbol.strip().upper()
+        cached_ext = _EXT_CACHE.get(sym, ttl=EXT_CACHE_TTL)
+        if cached_ext is not None:
+            return cached_ext
         now = datetime.datetime.now()
-        if sym in _EXT_CACHE and (now - _EXT_CACHE[sym]["timestamp"]).total_seconds() < EXT_CACHE_TTL:
-            return _EXT_CACHE[sym]["data"]
 
         is_india = sym.endswith(".NS") or sym.endswith(".BO")
         clean_sym = sym.replace(".NS", "").replace(".BO", "")
@@ -312,5 +287,5 @@ class ExternalSignalsEngine:
             "updatedAt": now.strftime("%H:%M:%S"),
         }
 
-        _EXT_CACHE[sym] = {"timestamp": now, "data": result}
+        _EXT_CACHE.set(sym, result)
         return result

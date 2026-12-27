@@ -4,23 +4,12 @@ Monitors macro-economic indicators, global commodity shifts, monetary policies,
 international geopolitics, and currency dynamics affecting enterprise stocks.
 """
 import xml.etree.ElementTree as ET
-import datetime
 import re
 from typing import Dict, Any, List
 
-try:
-    import curl_cffi.requests as requests
-    _SESSION = requests.Session(
-        verify=False,
-        headers={
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
-        }
-    )
-except Exception:
-    import httpx
-    _SESSION = None
+from app.services.http_client import TTLCache, http_get
 
-_MACRO_CACHE: Dict[str, Any] = {}
+_MACRO_CACHE = TTLCache(default_ttl=300)
 MACRO_CACHE_TTL = 300  # 5 minutes cache
 
 class GlobalMacroEngine:
@@ -30,25 +19,18 @@ class GlobalMacroEngine:
         Fetch real-time global macroeconomic news and determine systematic impacts
         (Interest rates, Crude Oil, Dollar Index, Geopolitics, Supply Chains).
         """
-        now = datetime.datetime.now()
         cache_key = sector or "general"
-        if cache_key in _MACRO_CACHE:
-            cached = _MACRO_CACHE[cache_key]
-            if (now - cached["timestamp"]).total_seconds() < MACRO_CACHE_TTL:
-                return cached["factors"]
+        cached_factors = _MACRO_CACHE.get(cache_key, ttl=MACRO_CACHE_TTL)
+        if cached_factors is not None:
+            return cached_factors
 
         factors = []
         try:
             url = "https://news.google.com/rss/search?q=global+market+fed+rate+OR+crude+oil+OR+inflation+OR+dollar+index&hl=en-IN&gl=IN&ceid=IN:en"
-            if _SESSION:
-                resp = _SESSION.get(url, timeout=8)
-            else:
-                import httpx
-                with httpx.Client(verify=False, timeout=8.0) as client:
-                    resp = client.get(url)
+            status_code, resp_text = http_get(url, timeout=8.0)
 
-            if resp.status_code == 200:
-                root = ET.fromstring(resp.text)
+            if status_code == 200 and resp_text:
+                root = ET.fromstring(resp_text)
                 items = root.findall('.//item')[:5]
                 for item in items:
                     title = item.find('title').text if item.find('title') is not None else ""
@@ -85,5 +67,5 @@ class GlobalMacroEngine:
                 }
             ]
 
-        _MACRO_CACHE[cache_key] = {"timestamp": now, "factors": factors}
+        _MACRO_CACHE.set(cache_key, factors)
         return factors
