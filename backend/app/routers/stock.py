@@ -1,6 +1,9 @@
+import asyncio
 import re
-from fastapi import APIRouter, HTTPException, Query
 from typing import Dict, Any, List
+import anyio
+from fastapi import APIRouter, HTTPException, Query
+
 from app.services.data_fetcher import DataFetcher
 from app.services.fundamental import FundamentalEngine
 from app.services.technical import TechnicalEngine
@@ -11,7 +14,7 @@ from app.services.news_engine import NewsEngine
 from app.services.suggestion_engine import SuggestionEngine
 from app.services.external_signals import ExternalSignalsEngine
 from app.services.ml_predictor import HistoricalMLPredictor
-from app.data.nifty50 import NIFTY_50_COMPANIES, US_POPULAR_COMPANIES, ALL_COMPANIES_MAP
+from app.data.nifty50 import NIFTY_50_COMPANIES, US_POPULAR_COMPANIES
 
 router = APIRouter(prefix="/api", tags=["Stock Analytics"])
 
@@ -35,6 +38,60 @@ def _validate_period(period: str) -> str:
         raise HTTPException(status_code=422, detail=f"Unsupported period '{period}'.")
     return p
 
+
+async def _compute_stock_analytics(sym_upper: str, period: str) -> Dict[str, Any]:
+    """
+    Shared non-blocking pipeline: fetches base market data on a worker thread,
+    then runs Risk, News, and 5Y ML Training concurrently before building Estimates.
+    """
+    data = await anyio.to_thread.run_sync(DataFetcher.get_stock_data, sym_upper, period)
+    metadata = data["metadata"]
+    df_prices = data["df_prices"]
+    current_price = metadata["currentPrice"]
+    short_name = metadata.get("shortName", sym_upper)
+    sector = metadata.get("sector", "")
+    benchmark_symbol = "^NSEI" if sym_upper.endswith(".NS") or sym_upper.endswith(".BO") else "^GSPC"
+
+    fundamentals = FundamentalEngine.evaluate_fundamentals(metadata)
+    technicals = TechnicalEngine.calculate_indicators(df_prices)
+
+    risk, news, ml_prediction = await asyncio.gather(
+        anyio.to_thread.run_sync(RiskEngine.calculate_risk_metrics, df_prices, benchmark_symbol),
+        anyio.to_thread.run_sync(NewsEngine.get_stock_news, sym_upper, short_name),
+        anyio.to_thread.run_sync(HistoricalMLPredictor.train_and_predict, sym_upper, current_price),
+    )
+
+    external_signals = await anyio.to_thread.run_sync(
+        ExternalSignalsEngine.get_external_signals,
+        sym_upper,
+        short_name,
+        sector,
+        news,
+    )
+
+    estimates = PriceEstimationEngine.calculate_estimates(
+        current_price=current_price,
+        df_prices=df_prices,
+        technicals=technicals,
+        risk=risk,
+        fundamentals=fundamentals,
+        beta=risk.get("beta", 1.0),
+        ml_prediction=ml_prediction,
+        external_signals=external_signals,
+    )
+
+    return {
+        "metadata": metadata,
+        "fundamentals": fundamentals,
+        "technicals": technicals,
+        "risk": risk,
+        "news": news,
+        "ml_prediction": ml_prediction,
+        "external_signals": external_signals,
+        "estimates": estimates,
+    }
+
+
 @router.get("/nifty50")
 async def get_nifty50_companies(sector: str = Query("", min_length=0)) -> Dict[str, Any]:
     """
@@ -44,72 +101,47 @@ async def get_nifty50_companies(sector: str = Query("", min_length=0)) -> Dict[s
     if sector.strip():
         sec = sector.strip().lower()
         companies = [c for c in companies if sec in c["sector"].lower()]
-    
+
     sectors = sorted(list(set(c["sector"] for c in NIFTY_50_COMPANIES)))
     return {
         "index": "NIFTY 50",
         "total": len(companies),
         "sectors": sectors,
-        "companies": companies
+        "companies": companies,
     }
+
 
 @router.get("/stock/{symbol}")
 async def get_stock_overview(symbol: str, period: str = "1y") -> Dict[str, Any]:
     """
-    Fetch comprehensive analytics (Metadata, Fundamentals, Technicals, Quantitative Risk, Price Estimates & Live News).
+    Fetch comprehensive analytics (Metadata, Fundamentals, Technicals, Risk,
+    5Y ML + External Price Estimates, Live News, Suggestion Box, and AI Digest).
     """
     sym_upper = _validate_symbol(symbol)
     period = _validate_period(period)
     try:
-        data = DataFetcher.get_stock_data(sym_upper, period=period)
-        metadata = data["metadata"]
-        df_prices = data["df_prices"]
-        current_price = metadata["currentPrice"]
+        bundle = await _compute_stock_analytics(sym_upper, period)
+        metadata = bundle["metadata"]
+        fundamentals = bundle["fundamentals"]
+        technicals = bundle["technicals"]
+        risk = bundle["risk"]
+        news = bundle["news"]
+        estimates = bundle["estimates"]
 
-        benchmark_symbol = "^NSEI" if sym_upper.endswith(".NS") or sym_upper.endswith(".BO") else "^GSPC"
-
-        fundamentals = FundamentalEngine.evaluate_fundamentals(metadata)
-        technicals = TechnicalEngine.calculate_indicators(df_prices)
-        risk = RiskEngine.calculate_risk_metrics(df_prices, benchmark_symbol=benchmark_symbol)
-
-        # Fetch real-time corporate news, expert tweets/calls, social media buzz, & geopolitics
-        news = NewsEngine.get_stock_news(symbol, company_name=metadata.get("shortName", symbol))
-        external_signals = ExternalSignalsEngine.get_external_signals(
-            symbol=sym_upper,
-            company_name=metadata.get("shortName", symbol),
-            sector=metadata.get("sector", ""),
-            news_items=news,
-        )
-
-        # Train & evaluate 5-year historical ML model across equity + global macro series
-        ml_prediction = HistoricalMLPredictor.train_and_predict(sym_upper, current_price=current_price)
-
-        # Multi-Horizon Price Estimation Engine (5Y Trained ML + External Signals + Technical Drift)
-        estimates = PriceEstimationEngine.calculate_estimates(
-            current_price=current_price,
-            df_prices=df_prices,
-            technicals=technicals,
-            risk=risk,
-            fundamentals=fundamentals,
-            beta=risk.get("beta", 1.0),
-            ml_prediction=ml_prediction,
-            external_signals=external_signals,
-        )
-
-        # AI Suggestion Engine — synthesizes projects, revenue, profits, news, experts, social & geopolitics
-        suggestion = SuggestionEngine.generate_suggestion(
-            metadata=metadata,
-            technicals=technicals,
-            fundamentals=fundamentals,
-            risk=risk,
-            news=news,
-            external_signals=external_signals,
-            ml_prediction=ml_prediction,
-        )
-
-        # Pre-synthesize AI research digest so frontend can fetch everything in one unified query
-        ai_report = await AISynthesizer.generate_research_report(
-            metadata, fundamentals, technicals, risk, estimates=estimates
+        suggestion, ai_report = await asyncio.gather(
+            anyio.to_thread.run_sync(
+                SuggestionEngine.generate_suggestion,
+                metadata,
+                technicals,
+                fundamentals,
+                risk,
+                news,
+                bundle["external_signals"],
+                bundle["ml_prediction"],
+            ),
+            AISynthesizer.generate_research_report(
+                metadata, fundamentals, technicals, risk, estimates=estimates
+            ),
         )
 
         return {
@@ -124,27 +156,31 @@ async def get_stock_overview(symbol: str, period: str = "1y") -> Dict[str, Any]:
                 "sma50": technicals["sma50"],
                 "sma200": technicals["sma200"],
                 "macd": technicals["macd"],
-                "macdStatus": technicals["macdStatus"]
+                "macdStatus": technicals["macdStatus"],
             },
             "risk": risk,
             "priceEstimates": estimates,
             "news": news,
             "suggestion": suggestion,
-            "aiReport": ai_report
+            "aiReport": ai_report,
         }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
 
 @router.get("/stock/{symbol}/live")
 async def get_stock_live(symbol: str) -> Dict[str, Any]:
     """
-    Real-time live telemetry endpoint for continuous monitoring updates (polled at 3s-5s intervals).
+    Real-time live telemetry endpoint for continuous monitoring updates.
     """
     sym_upper = _validate_symbol(symbol)
     try:
-        return DataFetcher.get_live_quote(sym_upper)
+        return await anyio.to_thread.run_sync(DataFetcher.get_live_quote, sym_upper)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
 
 @router.get("/stock/{symbol}/news")
 async def get_stock_news_feed(symbol: str) -> List[Dict[str, Any]]:
@@ -153,11 +189,12 @@ async def get_stock_news_feed(symbol: str) -> List[Dict[str, Any]]:
     """
     sym_upper = _validate_symbol(symbol)
     try:
-        data = DataFetcher.get_stock_data(sym_upper, period="5d")
+        data = await anyio.to_thread.run_sync(DataFetcher.get_stock_data, sym_upper, "5d")
         company_name = data.get("metadata", {}).get("shortName", sym_upper)
-        return NewsEngine.get_stock_news(sym_upper, company_name=company_name)
+        return await anyio.to_thread.run_sync(NewsEngine.get_stock_news, sym_upper, company_name)
     except Exception:
-        return NewsEngine.get_stock_news(sym_upper, company_name=sym_upper)
+        return await anyio.to_thread.run_sync(NewsEngine.get_stock_news, sym_upper, sym_upper)
+
 
 @router.get("/stock/{symbol}/history")
 async def get_stock_history(symbol: str, period: str = "1y", interval: str = "1d") -> Dict[str, Any]:
@@ -171,58 +208,38 @@ async def get_stock_history(symbol: str, period: str = "1y", interval: str = "1d
     if period == "1d" and interval == "1d":
         interval = "5m"
     try:
-        data = DataFetcher.get_stock_data(sym_upper, period=period, interval=interval)
+        data = await anyio.to_thread.run_sync(DataFetcher.get_stock_data, sym_upper, period, interval)
         df_prices = data["df_prices"]
-        technicals = TechnicalEngine.calculate_indicators(df_prices)
+        technicals = await anyio.to_thread.run_sync(TechnicalEngine.calculate_indicators, df_prices)
 
         return {
             "symbol": sym_upper,
             "history": data["history"],
-            "chartSeries": technicals.get("chartSeries", [])
+            "chartSeries": technicals.get("chartSeries", []),
         }
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+
 @router.get("/stock/{symbol}/estimates")
 async def get_stock_estimates(symbol: str, period: str = "1y") -> Dict[str, Any]:
     """
-    Dedicated endpoint for 1-Day, 1-Week, and 1-Month real-time price estimations and impact factors.
+    Dedicated endpoint for 1-Day, 1-Week, and 1-Month ML + external price estimations.
     """
     sym_upper = _validate_symbol(symbol)
     period = _validate_period(period)
     try:
-        data = DataFetcher.get_stock_data(sym_upper, period=period)
-        metadata = data["metadata"]
-        df_prices = data["df_prices"]
-        current_price = metadata["currentPrice"]
-
-        benchmark_symbol = "^NSEI" if sym_upper.endswith(".NS") or sym_upper.endswith(".BO") else "^GSPC"
-        fundamentals = FundamentalEngine.evaluate_fundamentals(metadata)
-        technicals = TechnicalEngine.calculate_indicators(df_prices)
-        risk = RiskEngine.calculate_risk_metrics(df_prices, benchmark_symbol=benchmark_symbol)
-
-        news = NewsEngine.get_stock_news(symbol, company_name=metadata.get("shortName", symbol))
-        external_signals = ExternalSignalsEngine.get_external_signals(
-            symbol=sym_upper,
-            company_name=metadata.get("shortName", symbol),
-            sector=metadata.get("sector", ""),
-            news_items=news,
-        )
-        ml_prediction = HistoricalMLPredictor.train_and_predict(sym_upper, current_price=current_price)
-
-        estimates = PriceEstimationEngine.calculate_estimates(
-            current_price=current_price,
-            df_prices=df_prices,
-            technicals=technicals,
-            risk=risk,
-            fundamentals=fundamentals,
-            beta=risk.get("beta", 1.0),
-            ml_prediction=ml_prediction,
-            external_signals=external_signals,
-        )
-        return {"symbol": sym_upper, "currentPrice": current_price, "estimates": estimates}
+        bundle = await _compute_stock_analytics(sym_upper, period)
+        return {
+            "symbol": sym_upper,
+            "currentPrice": bundle["metadata"]["currentPrice"],
+            "estimates": bundle["estimates"],
+        }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
 
 @router.get("/stock/{symbol}/analysis")
 async def get_stock_analysis(symbol: str, period: str = "1y") -> Dict[str, Any]:
@@ -232,45 +249,22 @@ async def get_stock_analysis(symbol: str, period: str = "1y") -> Dict[str, Any]:
     sym_upper = _validate_symbol(symbol)
     period = _validate_period(period)
     try:
-        data = DataFetcher.get_stock_data(sym_upper, period=period)
-        metadata = data["metadata"]
-        df_prices = data["df_prices"]
-        current_price = metadata["currentPrice"]
-
-        benchmark_symbol = "^NSEI" if sym_upper.endswith(".NS") or sym_upper.endswith(".BO") else "^GSPC"
-        fundamentals = FundamentalEngine.evaluate_fundamentals(metadata)
-        technicals = TechnicalEngine.calculate_indicators(df_prices)
-        risk = RiskEngine.calculate_risk_metrics(df_prices, benchmark_symbol=benchmark_symbol)
-
-        news = NewsEngine.get_stock_news(symbol, company_name=metadata.get("shortName", symbol))
-        external_signals = ExternalSignalsEngine.get_external_signals(
-            symbol=sym_upper,
-            company_name=metadata.get("shortName", symbol),
-            sector=metadata.get("sector", ""),
-            news_items=news,
+        bundle = await _compute_stock_analytics(sym_upper, period)
+        return await AISynthesizer.generate_research_report(
+            bundle["metadata"],
+            bundle["fundamentals"],
+            bundle["technicals"],
+            bundle["risk"],
+            estimates=bundle["estimates"],
         )
-        ml_prediction = HistoricalMLPredictor.train_and_predict(sym_upper, current_price=current_price)
-
-        estimates = PriceEstimationEngine.calculate_estimates(
-            current_price=current_price,
-            df_prices=df_prices,
-            technicals=technicals,
-            risk=risk,
-            fundamentals=fundamentals,
-            beta=risk.get("beta", 1.0),
-            ml_prediction=ml_prediction,
-            external_signals=external_signals,
-        )
-
-        report = await AISynthesizer.generate_research_report(
-            metadata, fundamentals, technicals, risk, estimates=estimates
-        )
-        return report
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+
 @router.get("/search")
-async def search_tickers(q: str = Query("", min_length=0)) -> List[Dict[str, Any]]:
+async def search_tickers(q: str = Query("", min_length=0, max_length=60)) -> List[Dict[str, Any]]:
     """
     Search stock tickers by symbol, company name, short name, or sector across all Nifty 50 and global stocks.
     """
@@ -286,33 +280,39 @@ async def search_tickers(q: str = Query("", min_length=0)) -> List[Dict[str, Any
         or query in item["sector"].upper()
     ]
 
-    # If no popular list match, add exact query as fallback
-    if not matches:
+    if not matches and _VALID_SYMBOL_RE.match(query):
         country = "India" if query.endswith(".NS") or query.endswith(".BO") else "US"
-        matches.append({"symbol": query, "name": f"Ticker ({query})", "shortName": query, "country": country, "sector": "Market Security"})
+        matches.append({
+            "symbol": query,
+            "name": f"Ticker ({query})",
+            "shortName": query,
+            "country": country,
+            "sector": "Market Security",
+        })
 
-    return matches
+    return matches[:25]
+
 
 @router.get("/market/overview")
 async def get_market_overview() -> Dict[str, Any]:
     """
-    Fetch market benchmark index statuses (Nifty 50 and S&P 500).
+    Fetch market benchmark index statuses (Nifty 50 and S&P 500) concurrently.
     """
-    indices = {"NIFTY50": "^NSEI", "SP500": "^GSPC"}
-    result = {}
+    indices = [("NIFTY50", "^NSEI", "Nifty 50"), ("SP500", "^GSPC", "S&P 500")]
 
-    for name, sym in indices.items():
+    async def _fetch_idx(key: str, sym: str, label: str):
         try:
-            data = DataFetcher.get_stock_data(sym, period="5d")
+            data = await anyio.to_thread.run_sync(DataFetcher.get_stock_data, sym, "5d")
             meta = data["metadata"]
-            result[name] = {
+            return key, {
                 "symbol": sym,
-                "name": "Nifty 50" if name == "NIFTY50" else "S&P 500",
+                "name": label,
                 "price": meta["currentPrice"],
                 "change": meta["priceChange"],
-                "changePct": meta["priceChangePct"]
+                "changePct": meta["priceChangePct"],
             }
         except Exception:
-            result[name] = {"symbol": sym, "name": name, "price": 0.0, "change": 0.0, "changePct": 0.0}
+            return key, {"symbol": sym, "name": label, "price": 0.0, "change": 0.0, "changePct": 0.0}
 
-    return result
+    pairs = await asyncio.gather(*[_fetch_idx(k, s, l) for k, s, l in indices])
+    return dict(pairs)
