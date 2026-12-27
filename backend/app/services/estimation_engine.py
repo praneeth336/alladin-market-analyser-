@@ -14,6 +14,7 @@ class PriceEstimationEngine:
         benchmark_trend: float = 0.004,
         ml_prediction: Optional[Dict[str, Any]] = None,
         external_signals: Optional[Dict[str, Any]] = None,
+        calibration: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Estimate future stock prices across 1-day, 1-week, and 1-month horizons by blending:
@@ -141,6 +142,7 @@ class PriceEstimationEngine:
 
         ml_horizons = (ml_prediction or {}).get("horizons", {})
         has_ml = bool(ml_horizons)
+        cal_horizons = (calibration or {}).get("horizons", {})
 
         estimates: Dict[str, Any] = {}
         for h in horizons_config:
@@ -160,14 +162,22 @@ class PriceEstimationEngine:
             ext_scale = 0.004 if t_days == 1 else (0.014 if t_days == 5 else 0.032)
             ext_drift = (ext_composite / 100.0) * ext_scale
 
-            # Blend: 60% Multi-Year Trained ML Model + 25% External Signals + 15% Present Momentum
+            # Self-calibrated weights (defaults: 60% 5Y ML + 25% External Signals + 15% Present Momentum)
+            h_cal = cal_horizons.get(h_key, {})
+            w_cfg = h_cal.get("weights", {"ml": 0.60, "external": 0.25, "stat": 0.15})
+            w_ml = float(w_cfg.get("ml", 0.60))
+            w_ext = float(w_cfg.get("external", 0.25))
+            w_stat = float(w_cfg.get("stat", 0.15))
+            bias_corr = float(h_cal.get("biasCorrectionPct", 0.0)) / 100.0
+            weights_label = f"{round(w_ml * 100)}/{round(w_ext * 100)}/{round(w_stat * 100)}"
+
             ml_h = ml_horizons.get(h_key)
             if ml_h:
                 ml_raw = float(ml_h.get("mlRawReturn", 0.0))
-                blended_drift = (0.60 * ml_raw) + (0.25 * ext_drift) + (0.15 * stat_drift)
+                blended_drift = (w_ml * ml_raw) + (w_ext * ext_drift) + (w_stat * stat_drift) + bias_corr
                 model_badge = f"5Y Trained ML ({ml_h.get('validationDirectionalAccuracyPct', 58)}% Walk-Forward Acc.) + External Signals"
             else:
-                blended_drift = (0.55 * stat_drift) + (0.45 * ext_drift)
+                blended_drift = (0.55 * stat_drift) + (0.45 * ext_drift) + bias_corr
                 model_badge = "Hybrid External Signals + Statistical Model"
 
             # Cap statistical bounds to realistic market limits
@@ -244,6 +254,8 @@ class PriceEstimationEngine:
                 "confidenceInterval": model_badge,
                 "mlReturnPct": ml_h["mlPredictedReturnPct"] if ml_h else None,
                 "externalShiftPct": round(ext_drift * 100, 2),
+                "statReturnPct": round(stat_drift * 100, 2),
+                "weightsLabel": weights_label,
                 "impactFactors": impact_factors
             }
 
@@ -256,6 +268,11 @@ class PriceEstimationEngine:
             "avgDirectionalAccuracyPct": ml_prediction.get("avgDirectionalAccuracyPct") if ml_prediction else None,
             "macroFeaturesUsed": ml_prediction.get("macroFeaturesUsed", []) if ml_prediction else [],
             "topLearnedDrivers": ml_prediction.get("topLearnedDrivers", []) if ml_prediction else [],
+            "selfLearning": {
+                "isCalibrated": bool(calibration and calibration.get("isCalibrated")),
+                "scope": (calibration or {}).get("scope", "Baseline Defaults (Observing)"),
+                "evaluatedCount": (calibration or {}).get("evaluatedCount", 0),
+            },
         }
         if external_signals:
             estimates["externalSignals"] = external_signals

@@ -14,6 +14,7 @@ from app.services.news_engine import NewsEngine
 from app.services.suggestion_engine import SuggestionEngine
 from app.services.external_signals import ExternalSignalsEngine
 from app.services.ml_predictor import HistoricalMLPredictor
+from app.services.prediction_tracker import PredictionTracker
 from app.data.nifty50 import NIFTY_50_COMPANIES, US_POPULAR_COMPANIES
 
 router = APIRouter(prefix="/api", tags=["Stock Analytics"])
@@ -61,6 +62,17 @@ async def _compute_stock_analytics(sym_upper: str, period: str) -> Dict[str, Any
         anyio.to_thread.run_sync(HistoricalMLPredictor.train_and_predict, sym_upper, current_price),
     )
 
+    # Evaluate any overdue pending predictions against daily market history before calibrating
+    eval_df = df_prices
+    if period == "1d":
+        try:
+            daily_data = await anyio.to_thread.run_sync(DataFetcher.get_stock_data, sym_upper, "1mo")
+            eval_df = daily_data["df_prices"]
+        except Exception:
+            eval_df = df_prices
+    await anyio.to_thread.run_sync(PredictionTracker.evaluate_due_predictions, sym_upper, eval_df)
+    calibration = await anyio.to_thread.run_sync(PredictionTracker.get_calibration_profile, sym_upper)
+
     external_signals = await anyio.to_thread.run_sync(
         ExternalSignalsEngine.get_external_signals,
         sym_upper,
@@ -78,7 +90,12 @@ async def _compute_stock_analytics(sym_upper: str, period: str) -> Dict[str, Any
         beta=risk.get("beta", 1.0),
         ml_prediction=ml_prediction,
         external_signals=external_signals,
+        calibration=calibration,
     )
+
+    ext_score = float(external_signals.get("compositeExternalScore", 0.0))
+    await anyio.to_thread.run_sync(PredictionTracker.record_predictions, sym_upper, estimates, ext_score)
+    self_analysis = await anyio.to_thread.run_sync(PredictionTracker.get_symbol_summary, sym_upper)
 
     return {
         "metadata": metadata,
@@ -89,6 +106,7 @@ async def _compute_stock_analytics(sym_upper: str, period: str) -> Dict[str, Any
         "ml_prediction": ml_prediction,
         "external_signals": external_signals,
         "estimates": estimates,
+        "selfAnalysis": self_analysis,
     }
 
 
@@ -163,9 +181,41 @@ async def get_stock_overview(symbol: str, period: str = "1y") -> Dict[str, Any]:
             "news": news,
             "suggestion": suggestion,
             "aiReport": ai_report,
+            "selfAnalysis": bundle["selfAnalysis"],
         }
     except HTTPException:
         raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/predictions/tracker/{symbol}")
+async def get_prediction_tracker(symbol: str) -> Dict[str, Any]:
+    """
+    Fetch recorded predictions, evaluated accuracy stats, and adaptive calibration weights for a symbol.
+    """
+    sym_upper = _validate_symbol(symbol)
+    try:
+        return await anyio.to_thread.run_sync(PredictionTracker.get_symbol_summary, sym_upper)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/predictions/evaluate")
+async def evaluate_due_predictions_endpoint(symbol: str = Query(..., min_length=1)) -> Dict[str, Any]:
+    """
+    Re-evaluate any overdue PENDING predictions for `symbol` against latest daily market closes
+    and return updated self-analysis accuracy & calibration metrics.
+    """
+    sym_upper = _validate_symbol(symbol)
+    try:
+        daily_data = await anyio.to_thread.run_sync(DataFetcher.get_stock_data, sym_upper, "1mo")
+        newly_evaluated = await anyio.to_thread.run_sync(
+            PredictionTracker.evaluate_due_predictions, sym_upper, daily_data["df_prices"]
+        )
+        summary = await anyio.to_thread.run_sync(PredictionTracker.get_symbol_summary, sym_upper)
+        summary["newlyEvaluated"] = newly_evaluated
+        return summary
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 

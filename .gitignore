@@ -16,6 +16,9 @@ env/
 ENV/
 .pytest_cache/
 backend/.pytest_cache/
+*.db
+*.sqlite
+backend/app/data/*.db
 
 # Environment Variables
 .env

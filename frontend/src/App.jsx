@@ -7,6 +7,7 @@ import NewsColumn from './components/NewsColumn';
 import Nifty50Explorer from './components/Nifty50Explorer';
 import AIReport from './components/AIReport';
 import SuggestionBox from './components/SuggestionBox';
+import SelfAnalysisTracker from './components/SelfAnalysisTracker';
 import { RefreshCw, Shield, Radio, Pause, Play, Clock, Activity, Zap } from 'lucide-react';
 import axios from 'axios';
 
@@ -344,6 +345,13 @@ export default function App() {
               estimates={stockOverview.priceEstimates}
               currency={meta.currency}
               currentPrice={meta.currentPrice}
+            />
+
+            {/* Self-Analysis & Accuracy Tracking Ledger */}
+            <SelfAnalysisTracker
+              selfAnalysis={stockOverview.selfAnalysis}
+              symbol={meta.symbol || activeSymbol}
+              currency={meta.currency}
             />
 
             {/* Two-Column Institutional Layout: Interactive Chart on Left, Live News Feed on Right */}

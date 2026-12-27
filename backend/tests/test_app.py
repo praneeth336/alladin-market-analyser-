@@ -8,6 +8,7 @@ from app.services.data_fetcher import _PERIOD_MAP
 from app.services.estimation_engine import PriceEstimationEngine
 from app.services.fundamental import FundamentalEngine
 from app.services.http_client import TTLCache
+from app.services.prediction_tracker import PredictionTracker
 from app.services.risk_engine import RiskEngine
 from app.services.suggestion_engine import SuggestionEngine
 from app.services.technical import TechnicalEngine
@@ -144,3 +145,64 @@ def test_estimation_and_suggestion_engines():
     )
     assert suggestion["directionAction"] in {"RAISE", "FALL", "CONSOLIDATE"}
     assert len(suggestion["pillars"]) == 5
+
+
+def test_prediction_tracker_record_evaluate_and_calibrate(tmp_path, monkeypatch):
+    import app.services.prediction_tracker as pt_mod
+    monkeypatch.setattr(pt_mod, "_DB_PATH", str(tmp_path / "test_predictions.db"))
+
+    sample_estimates = {
+        "1day": {
+            "currentPrice": 100.0,
+            "targetPrice": 102.0,
+            "expectedReturnPct": 2.0,
+            "directionalBias": "BULLISH",
+            "mlReturnPct": 1.8,
+            "externalShiftPct": 0.6,
+            "statReturnPct": 0.5,
+            "weightsLabel": "60/25/15",
+        },
+        "1week": {
+            "currentPrice": 100.0,
+            "targetPrice": 104.0,
+            "expectedReturnPct": 4.0,
+            "directionalBias": "BULLISH",
+            "mlReturnPct": 3.5,
+            "externalShiftPct": 1.5,
+            "statReturnPct": -1.0,
+            "weightsLabel": "60/25/15",
+        },
+        "1month": {
+            "currentPrice": 100.0,
+            "targetPrice": 106.0,
+            "expectedReturnPct": 6.0,
+            "directionalBias": "BULLISH",
+            "mlReturnPct": 5.0,
+            "externalShiftPct": 2.0,
+            "statReturnPct": 1.0,
+            "weightsLabel": "60/25/15",
+        },
+    }
+
+    # Record 3 prior days + verify duplicate prevention on same day
+    for dt in ("2026-12-01", "2026-12-02", "2026-12-03"):
+        inserted = PredictionTracker.record_predictions("TEST.NS", sample_estimates, external_score=25.0, prediction_date=dt)
+        assert inserted == 3
+        dup = PredictionTracker.record_predictions("TEST.NS", sample_estimates, external_score=25.0, prediction_date=dt)
+        assert dup == 0
+
+    # Evaluate against simulated December daily closes through 2026-12-26
+    dec_dates = pd.date_range("2026-12-01", "2026-12-26", freq="B")
+    df_actual = pd.DataFrame({
+        "date": [d.strftime("%Y-%m-%d") for d in dec_dates],
+        "close": [100.0 + i * 0.5 for i in range(len(dec_dates))],
+    })
+    evaluated = PredictionTracker.evaluate_due_predictions("TEST.NS", df_actual)
+    assert evaluated >= 6
+
+    summary = PredictionTracker.get_symbol_summary("TEST.NS")
+    assert summary["totalTracked"] == 9
+    assert summary["evaluatedCount"] == evaluated
+    assert summary["directionalAccuracyPct"] == 100.0
+    assert summary["calibration"]["isCalibrated"] is True
+    assert summary["calibration"]["scope"] == "TEST.NS Self-Learned"
